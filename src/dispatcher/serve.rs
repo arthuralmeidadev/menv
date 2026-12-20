@@ -17,6 +17,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use crate::{
     cli::{BuildArgs, ServeArgs},
     dispatcher::{build, build::util},
+    ui::Ui,
 };
 
 pub fn serve(args: ServeArgs) {
@@ -56,6 +57,9 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
         println!();
     }
 
+    let ui = Ui::spinner();
+    ui.set_message(format!("Preparing server for '{}'", output_dir.display()));
+
     if !output_dir.is_dir() {
         return Err(format!(
             "build output '{}' was not found; run `menv build` first",
@@ -67,10 +71,10 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
         .map_err(|err| format!("failed to resolve '{}': {err}", output_dir.display()))?;
 
     if !root.join("index.html").is_file() {
-        eprintln!(
+        ui.eprintln(format!(
             "Warning: '{}' has no index.html; the root URL will return 404 until a build writes one.",
             output_dir.display()
-        );
+        ));
     }
 
     let server = Server::http((args.host.as_str(), args.port))
@@ -81,6 +85,9 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
         .map(|address| address.port())
         .unwrap_or(args.port);
     let url = browser_url(&args.host, port);
+
+    ui.finish_and_clear();
+    drop(ui);
 
     println!("Serving '{}' at {url}", output_dir.display());
     if args.auto_open {

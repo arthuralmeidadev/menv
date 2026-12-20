@@ -1,1106 +1,1381 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>menv</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #0b0f17;
-        --panel: #131a26;
-        --panel-2: #182131;
-        --border: #24314a;
-        --text: #e6edf7;
-        --dim: #8b9bb4;
-        --accent: #6ea8fe;
-        --ok: #3fb950;
-        --warn: #d29922;
-        --err: #f85149;
-      }
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>menv</title>
+        <style>
+            :root {
+                color-scheme: dark;
+                --bg: #0b0f17;
+                --panel: #131a26;
+                --panel-2: #182131;
+                --border: #24314a;
+                --text: #e6edf7;
+                --dim: #8b9bb4;
+                --accent: #6ea8fe;
+                --ok: #3fb950;
+                --warn: #d29922;
+                --err: #f85149;
+            }
 
-      * {
-        box-sizing: border-box;
-      }
+            * {
+                box-sizing: border-box;
+            }
 
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      }
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+                font:
+                    14px/1.5 ui-sans-serif,
+                    system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    sans-serif;
+            }
 
-      #menv-screen {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 32px 24px 64px;
-      }
+            #menv-screen {
+                max-width: 1080px;
+                margin: 0 auto;
+                padding: 32px 24px 64px;
+            }
 
-      .header {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 16px;
-        margin-bottom: 24px;
-        flex-wrap: wrap;
-      }
+            .header {
+                display: flex;
+                align-items: flex-end;
+                justify-content: space-between;
+                gap: 16px;
+                margin-bottom: 24px;
+                flex-wrap: wrap;
+            }
 
-      .header h1 {
-        margin: 0;
-        font-size: 22px;
-        letter-spacing: 0.02em;
-      }
+            .header h1 {
+                margin: 0;
+                font-size: 22px;
+                letter-spacing: 0.02em;
+            }
 
-      .subtitle {
-        margin: 4px 0 0;
-        color: var(--dim);
-        font-size: 13px;
-      }
+            .subtitle {
+                margin: 4px 0 0;
+                color: var(--dim);
+                font-size: 13px;
+            }
 
-      .search {
-        min-width: 260px;
-        padding: 9px 12px;
-        border-radius: 8px;
-        border: 1px solid var(--border);
-        background: var(--panel);
-        color: var(--text);
-        outline: none;
-      }
+            .search {
+                min-width: 260px;
+                padding: 9px 12px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--panel);
+                color: var(--text);
+                outline: none;
+            }
 
-      .search:focus {
-        border-color: var(--accent);
-      }
+            .search:focus {
+                border-color: var(--accent);
+            }
 
-      .cards {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-        gap: 16px;
-      }
+            .header-controls {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                flex-wrap: wrap;
+            }
 
-      .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
+            .language-select {
+                padding: 9px 12px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--panel);
+                color: var(--text);
+                font: inherit;
+                cursor: pointer;
+                outline: none;
+            }
 
-      .card-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-      }
+            .language-select:focus {
+                border-color: var(--accent);
+            }
 
-      .card-head h2 {
-        margin: 0;
-        font-size: 15px;
-        font-weight: 600;
-        word-break: break-word;
-      }
+            .cards {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+                gap: 16px;
+            }
 
-      .sub {
-        margin-top: 2px;
-        font-size: 12px;
-        color: var(--dim);
-      }
+            .card {
+                background: var(--panel);
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
 
-      .id-pill {
-        flex: none;
-        font: 11px/1 ui-monospace, "Cascadia Code", Consolas, monospace;
-        color: var(--dim);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 5px 8px;
-        background: var(--panel-2);
-      }
+            .card-head {
+                display: flex;
+                align-items: flex-start;
+                justify-content: space-between;
+                gap: 12px;
+            }
 
-      .modes {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
+            .card-head h2 {
+                margin: 0;
+                font-size: 15px;
+                font-weight: 600;
+                word-break: break-word;
+            }
 
-      .mode-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 10px 12px;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        background: var(--panel-2);
-      }
+            .sub {
+                margin-top: 2px;
+                font-size: 12px;
+                color: var(--dim);
+            }
 
-      .mode-main {
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
+            .id-pill {
+                flex: none;
+                font:
+                    11px/1 ui-monospace,
+                    "Cascadia Code",
+                    Consolas,
+                    monospace;
+                color: var(--dim);
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 5px 8px;
+                background: var(--panel-2);
+            }
 
-      .mode-title {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-weight: 600;
-        font-size: 13px;
-      }
+            .modes {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
 
-      .mode-details {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px;
-        font-size: 12px;
-        color: var(--dim);
-      }
+            .mode-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 10px 12px;
+                border: 1px solid var(--border);
+                border-radius: 9px;
+                background: var(--panel-2);
+            }
 
-      .mode-actions {
-        flex: none;
-        display: flex;
-        gap: 8px;
-      }
+            .mode-main {
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
 
-      .mono {
-        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-      }
+            .mode-title {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-weight: 600;
+                font-size: 13px;
+            }
 
-      .dim {
-        color: var(--dim);
-      }
+            .mode-details {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 10px;
+                font-size: 12px;
+                color: var(--dim);
+            }
 
-      .badge {
-        font-size: 11px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        border-radius: 999px;
-        padding: 3px 8px;
-        border: 1px solid transparent;
-      }
+            .mode-actions {
+                flex: none;
+                display: flex;
+                gap: 8px;
+            }
 
-      .status-ok {
-        color: var(--ok);
-        border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-        background: color-mix(in srgb, var(--ok) 12%, transparent);
-      }
+            .mono {
+                font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+            }
 
-      .status-conflict {
-        color: var(--warn);
-        border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-        background: color-mix(in srgb, var(--warn) 12%, transparent);
-      }
+            .dim {
+                color: var(--dim);
+            }
 
-      .status-failed {
-        color: var(--err);
-        border-color: color-mix(in srgb, var(--err) 45%, transparent);
-        background: color-mix(in srgb, var(--err) 12%, transparent);
-      }
+            .badge {
+                font-size: 11px;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
+                border-radius: 999px;
+                padding: 3px 8px;
+                border: 1px solid transparent;
+            }
 
-      .open-btn,
-      .ghost-btn {
-        border-radius: 7px;
-        padding: 7px 12px;
-        font: inherit;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        border: 1px solid transparent;
-      }
+            .status-ok {
+                color: var(--ok);
+                border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+                background: color-mix(in srgb, var(--ok) 12%, transparent);
+            }
 
-      .open-btn {
-        background: var(--accent);
-        color: #06101f;
-      }
+            .status-conflict {
+                color: var(--warn);
+                border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+                background: color-mix(in srgb, var(--warn) 12%, transparent);
+            }
 
-      .open-btn:hover:not(:disabled) {
-        filter: brightness(1.08);
-      }
+            .status-failed {
+                color: var(--err);
+                border-color: color-mix(in srgb, var(--err) 45%, transparent);
+                background: color-mix(in srgb, var(--err) 12%, transparent);
+            }
 
-      .ghost-btn {
-        background: transparent;
-        color: var(--dim);
-        border-color: var(--border);
-      }
+            .open-btn,
+            .ghost-btn {
+                border-radius: 7px;
+                padding: 7px 12px;
+                font: inherit;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                border: 1px solid transparent;
+            }
 
-      .ghost-btn:hover:not(:disabled) {
-        color: var(--text);
-        border-color: var(--accent);
-      }
+            .open-btn {
+                background: var(--accent);
+                color: #06101f;
+            }
 
-      .open-btn:disabled,
-      .ghost-btn:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
+            .open-btn:hover:not(:disabled) {
+                filter: brightness(1.08);
+            }
 
-      .error-text {
-        color: var(--err);
-        font-size: 12px;
-        white-space: pre-wrap;
-        word-break: break-word;
-        max-height: 96px;
-        overflow: auto;
-      }
+            .ghost-btn {
+                background: transparent;
+                color: var(--dim);
+                border-color: var(--border);
+            }
 
-      .conflict-files {
-        color: var(--warn);
-        font-size: 12px;
-        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-        word-break: break-word;
-      }
+            .ghost-btn:hover:not(:disabled) {
+                color: var(--text);
+                border-color: var(--accent);
+            }
 
-      .empty {
-        color: var(--dim);
-        padding: 24px;
-        text-align: center;
-        border: 1px dashed var(--border);
-        border-radius: 12px;
-      }
+            .open-btn:disabled,
+            .ghost-btn:disabled {
+                opacity: 0.45;
+                cursor: not-allowed;
+            }
 
-      .hidden {
-        display: none !important;
-      }
+            .error-text {
+                color: var(--err);
+                font-size: 12px;
+                white-space: pre-wrap;
+                word-break: break-word;
+                max-height: 96px;
+                overflow: auto;
+            }
 
-      .overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(4, 8, 14, 0.82);
-        display: grid;
-        place-items: center;
-        padding: 24px;
-        z-index: 2147483001;
-      }
+            .conflict-files {
+                color: var(--warn);
+                font-size: 12px;
+                font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+                word-break: break-word;
+            }
 
-      .dialog {
-        width: min(560px, 100%);
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 22px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
+            .empty {
+                color: var(--dim);
+                padding: 24px;
+                text-align: center;
+                border: 1px dashed var(--border);
+                border-radius: 12px;
+            }
 
-      .dialog h2 {
-        margin: 0;
-        font-size: 17px;
-      }
+            .hidden {
+                display: none !important;
+            }
 
-      .menv-toolbar {
-        position: fixed;
-        right: 16px;
-        bottom: 16px;
-        z-index: 2147483000;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 7px 8px 7px 12px;
-        border-radius: 999px;
-        background: rgba(19, 26, 38, 0.94);
-        border: 1px solid var(--border);
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
-        font-size: 12px;
-        color: var(--dim);
-        backdrop-filter: blur(8px);
-      }
+            .overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(4, 8, 14, 0.82);
+                display: grid;
+                place-items: center;
+                padding: 24px;
+                z-index: 2147483001;
+            }
 
-      [dir="rtl"] .menv-toolbar {
-        right: auto;
-        left: 16px;
-      }
+            .dialog {
+                width: min(560px, 100%);
+                background: var(--panel);
+                border: 1px solid var(--border);
+                border-radius: 14px;
+                padding: 22px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
 
-      .menv-toolbar .mono {
-        color: var(--text);
-      }
+            .dialog h2 {
+                margin: 0;
+                font-size: 17px;
+            }
 
-      .menv-frame {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        border: 0;
-        background: #fff;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="menv-screen"></div>
-    <!-- Boot screen: reads manifest.json, shows the branch chooser, or loads the
+            .menv-toolbar {
+                position: fixed;
+                right: 16px;
+                bottom: 16px;
+                z-index: 2147483000;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 7px 8px 7px 12px;
+                border-radius: 999px;
+                background: rgba(19, 26, 38, 0.94);
+                border: 1px solid var(--border);
+                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+                font-size: 12px;
+                color: var(--dim);
+                backdrop-filter: blur(8px);
+            }
+
+            [dir="rtl"] .menv-toolbar {
+                right: auto;
+                left: 16px;
+            }
+
+            .menv-toolbar .mono {
+                color: var(--text);
+            }
+
+            .menv-toolbar .language-select {
+                padding: 4px 8px;
+                border-radius: 999px;
+                background: transparent;
+                font-size: 12px;
+            }
+
+            .menv-frame {
+                position: fixed;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                border: 0;
+                background: #fff;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="menv-screen"></div>
+        <!-- Boot screen: reads manifest.json, shows the branch chooser, or loads the
          build selected by ?branch=&mode=&sha=. Switching branches navigates to a
          new URL so the page reloads with a clean module/CSS/global state. -->
-    <script type="module">
-      const screen = document.getElementById("menv-screen");
-      const params = new URLSearchParams(location.search);
-      const selectedBranch = params.get("branch");
-      const selectedMode = params.get("mode") || "isolated";
-      const selectedSha = params.get("sha");
+        <script type="module">
+            const screen = document.getElementById("menv-screen");
+            const params = new URLSearchParams(location.search);
+            const selectedBranch = params.get("branch");
+            const selectedMode = params.get("mode") || "isolated";
+            const selectedSha = params.get("sha");
 
-      // The query string is the single source of truth for which build is shown.
-      // Pinned links include ?sha= so a remote tester sees the same commit.
+            // The query string is the single source of truth for which build is shown.
+            // Pinned links include ?sha= so a remote tester sees the same commit.
 
-      const TRANSLATIONS = {
-        en: {
-          subtitle: "base {base} · {count} branch(es) · generated {time}",
-          filterPlaceholder: "Filter branches…",
-          modeIsolated: "Isolated",
-          modeMerged: "Merged onto base",
-          copyLink: "Copy link",
-          copied: "Copied!",
-          open: "Open",
-          statusOk: "ok",
-          statusConflict: "conflict",
-          statusFailed: "failed",
-          conflictsLabel: "conflicts: {files}",
-          noBuildsYet: "No builds yet.",
-          noBranchesBuilt: "No branches were built. Check your menv.toml.",
-          noMatches: "No branches match the filter.",
-          notBuilt: "not built",
-          pinnedMismatch: " (pinned {pinned} not found, showing {actual})",
-          switchBranch: "Switch branch",
-          loadErrorTitle: "Unable to load build",
-          backToChooser: "Back to chooser",
-          manifestLoadError: "Could not load manifest.json: {error}",
-          branchNotFound: "Branch '{branch}' with mode '{mode}' was not found in the manifest.",
-          modeStatusError: "{name} [{mode}] is {status}{suffix}",
-          importError: "Failed to import '{entry}': {error}",
-        },
-        de: {
-          subtitle: "Basis {base} · {count} Branches · erstellt {time}",
-          filterPlaceholder: "Branches filtern…",
-          modeIsolated: "Isoliert",
-          modeMerged: "Mit Basis zusammengeführt",
-          copyLink: "Link kopieren",
-          copied: "Kopiert!",
-          open: "Öffnen",
-          statusOk: "ok",
-          statusConflict: "Konflikt",
-          statusFailed: "fehlgeschlagen",
-          conflictsLabel: "Konflikte: {files}",
-          noBuildsYet: "Noch keine Builds.",
-          noBranchesBuilt: "Keine Branches wurden gebaut. Prüfe deine menv.toml.",
-          noMatches: "Keine Branches entsprechen dem Filter.",
-          notBuilt: "nicht gebaut",
-          pinnedMismatch: " (angehefteter Commit {pinned} nicht gefunden, zeige {actual})",
-          switchBranch: "Branch wechseln",
-          loadErrorTitle: "Build konnte nicht geladen werden",
-          backToChooser: "Zurück zur Übersicht",
-          manifestLoadError: "manifest.json konnte nicht geladen werden: {error}",
-          branchNotFound: "Branch '{branch}' mit Modus '{mode}' wurde im Manifest nicht gefunden.",
-          modeStatusError: "{name} [{mode}] ist {status}{suffix}",
-          importError: "Import von '{entry}' fehlgeschlagen: {error}",
-        },
-        es: {
-          subtitle: "base {base} · {count} rama(s) · generado {time}",
-          filterPlaceholder: "Filtrar ramas…",
-          modeIsolated: "Aislado",
-          modeMerged: "Fusionado con la base",
-          copyLink: "Copiar enlace",
-          copied: "¡Copiado!",
-          open: "Abrir",
-          statusOk: "ok",
-          statusConflict: "conflicto",
-          statusFailed: "fallido",
-          conflictsLabel: "conflictos: {files}",
-          noBuildsYet: "Aún no hay compilaciones.",
-          noBranchesBuilt: "No se compiló ninguna rama. Revisa tu menv.toml.",
-          noMatches: "Ninguna rama coincide con el filtro.",
-          notBuilt: "sin compilar",
-          pinnedMismatch: " (commit fijado {pinned} no encontrado, mostrando {actual})",
-          switchBranch: "Cambiar de rama",
-          loadErrorTitle: "No se pudo cargar la compilación",
-          backToChooser: "Volver al selector",
-          manifestLoadError: "No se pudo cargar manifest.json: {error}",
-          branchNotFound: "La rama '{branch}' con el modo '{mode}' no se encontró en el manifiesto.",
-          modeStatusError: "{name} [{mode}] es {status}{suffix}",
-          importError: "No se pudo importar '{entry}': {error}",
-        },
-        "pt-BR": {
-          subtitle: "base {base} · {count} branch(es) · gerado em {time}",
-          filterPlaceholder: "Filtrar branches…",
-          modeIsolated: "Isolado",
-          modeMerged: "Mesclado na base",
-          copyLink: "Copiar link",
-          copied: "Copiado!",
-          open: "Abrir",
-          statusOk: "ok",
-          statusConflict: "conflito",
-          statusFailed: "falhou",
-          conflictsLabel: "conflitos: {files}",
-          noBuildsYet: "Nenhum build ainda.",
-          noBranchesBuilt: "Nenhuma branch foi compilada. Verifique seu menv.toml.",
-          noMatches: "Nenhuma branch corresponde ao filtro.",
-          notBuilt: "não compilado",
-          pinnedMismatch: " (commit fixado {pinned} não encontrado; exibindo {actual})",
-          switchBranch: "Trocar de branch",
-          loadErrorTitle: "Não foi possível carregar o build",
-          backToChooser: "Voltar ao seletor",
-          manifestLoadError: "Não foi possível carregar manifest.json: {error}",
-          branchNotFound: "A branch '{branch}' com o modo '{mode}' não foi encontrada no manifesto.",
-          modeStatusError: "{name} [{mode}] está {status}{suffix}",
-          importError: "Falha ao importar '{entry}': {error}",
-        },
-        it: {
-          subtitle: "base {base} · {count} branch · generato {time}",
-          filterPlaceholder: "Filtra branch…",
-          modeIsolated: "Isolato",
-          modeMerged: "Unito alla base",
-          copyLink: "Copia link",
-          copied: "Copiato!",
-          open: "Apri",
-          statusOk: "ok",
-          statusConflict: "conflitto",
-          statusFailed: "non riuscito",
-          conflictsLabel: "conflitti: {files}",
-          noBuildsYet: "Ancora nessuna build.",
-          noBranchesBuilt: "Nessun branch è stato compilato. Controlla il tuo menv.toml.",
-          noMatches: "Nessun branch corrisponde al filtro.",
-          notBuilt: "non compilato",
-          pinnedMismatch: " (commit fissato {pinned} non trovato, mostro {actual})",
-          switchBranch: "Cambia branch",
-          loadErrorTitle: "Impossibile caricare la build",
-          backToChooser: "Torna al selettore",
-          manifestLoadError: "Impossibile caricare manifest.json: {error}",
-          branchNotFound: "Il branch '{branch}' con modalità '{mode}' non è stato trovato nel manifest.",
-          modeStatusError: "{name} [{mode}] è {status}{suffix}",
-          importError: "Impossibile importare '{entry}': {error}",
-        },
-        fr: {
-          subtitle: "base {base} · {count} branche(s) · généré le {time}",
-          filterPlaceholder: "Filtrer les branches…",
-          modeIsolated: "Isolée",
-          modeMerged: "Fusionnée sur la base",
-          copyLink: "Copier le lien",
-          copied: "Copié !",
-          open: "Ouvrir",
-          statusOk: "ok",
-          statusConflict: "conflit",
-          statusFailed: "échec",
-          conflictsLabel: "conflits : {files}",
-          noBuildsYet: "Aucun build pour l’instant.",
-          noBranchesBuilt: "Aucune branche n’a été compilée. Vérifiez votre menv.toml.",
-          noMatches: "Aucune branche ne correspond au filtre.",
-          notBuilt: "non compilé",
-          pinnedMismatch: " (commit épinglé {pinned} introuvable, affichage de {actual})",
-          switchBranch: "Changer de branche",
-          loadErrorTitle: "Impossible de charger le build",
-          backToChooser: "Retour au sélecteur",
-          manifestLoadError: "Impossible de charger manifest.json : {error}",
-          branchNotFound: "La branche '{branch}' avec le mode '{mode}' est introuvable dans le manifeste.",
-          modeStatusError: "{name} [{mode}] est {status}{suffix}",
-          importError: "Échec de l’import de '{entry}' : {error}",
-        },
-        af: {
-          subtitle: "basis {base} · {count} tak(ke) · gegenereer {time}",
-          filterPlaceholder: "Filter takke…",
-          modeIsolated: "Geïsoleer",
-          modeMerged: "Saamgevoeg met basis",
-          copyLink: "Kopieer skakel",
-          copied: "Gekopieer!",
-          open: "Open",
-          statusOk: "ok",
-          statusConflict: "konflik",
-          statusFailed: "misluk",
-          conflictsLabel: "konflikte: {files}",
-          noBuildsYet: "Nog geen boue nie.",
-          noBranchesBuilt: "Geen takke is gebou nie. Kyk na jou menv.toml.",
-          noMatches: "Geen takke pas by die filter nie.",
-          notBuilt: "nie gebou nie",
-          pinnedMismatch: " (vasgepande {pinned} nie gevind nie, wys {actual})",
-          switchBranch: "Wissel tak",
-          loadErrorTitle: "Kan nie bouwerk laai nie",
-          backToChooser: "Terug na kieser",
-          manifestLoadError: "Kon nie manifest.json laai nie: {error}",
-          branchNotFound: "Tak '{branch}' met modus '{mode}' is nie in die manifest gevind nie.",
-          modeStatusError: "{name} [{mode}] is {status}{suffix}",
-          importError: "Kon nie '{entry}' invoer nie: {error}",
-        },
-        ru: {
-          subtitle: "база {base} · веток: {count} · создано {time}",
-          filterPlaceholder: "Фильтр веток…",
-          modeIsolated: "Изолированная",
-          modeMerged: "Слито с базовой",
-          copyLink: "Копировать ссылку",
-          copied: "Скопировано!",
-          open: "Открыть",
-          statusOk: "ок",
-          statusConflict: "конфликт",
-          statusFailed: "ошибка",
-          conflictsLabel: "конфликты: {files}",
-          noBuildsYet: "Сборок пока нет.",
-          noBranchesBuilt: "Ни одна ветка не была собрана. Проверьте menv.toml.",
-          noMatches: "Нет веток, соответствующих фильтру.",
-          notBuilt: "не собрано",
-          pinnedMismatch: " (закреплённый коммит {pinned} не найден, показан {actual})",
-          switchBranch: "Сменить ветку",
-          loadErrorTitle: "Не удалось загрузить сборку",
-          backToChooser: "Назад к выбору",
-          manifestLoadError: "Не удалось загрузить manifest.json: {error}",
-          branchNotFound: "Ветка '{branch}' с режимом '{mode}' не найдена в манифесте.",
-          modeStatusError: "{name} [{mode}] — {status}{suffix}",
-          importError: "Не удалось импортировать '{entry}': {error}",
-        },
-        "zh-CN": {
-          subtitle: "基线 {base} · {count} 个分支 · 生成于 {time}",
-          filterPlaceholder: "筛选分支…",
-          modeIsolated: "独立构建",
-          modeMerged: "已合并到基线",
-          copyLink: "复制链接",
-          copied: "已复制！",
-          open: "打开",
-          statusOk: "正常",
-          statusConflict: "冲突",
-          statusFailed: "失败",
-          conflictsLabel: "冲突：{files}",
-          noBuildsYet: "暂无构建。",
-          noBranchesBuilt: "未构建任何分支。请检查 menv.toml。",
-          noMatches: "没有符合筛选条件的分支。",
-          notBuilt: "未构建",
-          pinnedMismatch: "（未找到固定的提交 {pinned}，当前显示 {actual}）",
-          switchBranch: "切换分支",
-          loadErrorTitle: "无法加载构建",
-          backToChooser: "返回选择器",
-          manifestLoadError: "无法加载 manifest.json：{error}",
-          branchNotFound: "在清单中未找到分支 '{branch}' 的模式 '{mode}'。",
-          modeStatusError: "{name} [{mode}] 状态为 {status}{suffix}",
-          importError: "无法导入 '{entry}'：{error}",
-        },
-        yue: {
-          subtitle: "基準 {base} · {count} 個分支 · 生成於 {time}",
-          filterPlaceholder: "篩選分支…",
-          modeIsolated: "獨立模式",
-          modeMerged: "已合併到基準",
-          copyLink: "複製連結",
-          copied: "已複製！",
-          open: "開啟",
-          statusOk: "正常",
-          statusConflict: "衝突",
-          statusFailed: "失敗",
-          conflictsLabel: "衝突：{files}",
-          noBuildsYet: "仲未有建置。",
-          noBranchesBuilt: "未建置任何分支。請檢查 menv.toml。",
-          noMatches: "冇分支符合篩選條件。",
-          notBuilt: "未建置",
-          pinnedMismatch: "（搵唔到指定提交 {pinned}，而家顯示 {actual}）",
-          switchBranch: "切換分支",
-          loadErrorTitle: "載入唔到建置",
-          backToChooser: "返回選擇器",
-          manifestLoadError: "載入唔到 manifest.json：{error}",
-          branchNotFound: "喺清單入面搵唔到分支 '{branch}' 嘅模式 '{mode}'。",
-          modeStatusError: "{name} [{mode}] 係 {status}{suffix}",
-          importError: "匯入唔到 '{entry}'：{error}",
-        },
-        ja: {
-          subtitle: "ベース {base} · {count} ブランチ · 生成 {time}",
-          filterPlaceholder: "ブランチを絞り込み…",
-          modeIsolated: "分離",
-          modeMerged: "ベースにマージ済み",
-          copyLink: "リンクをコピー",
-          copied: "コピーしました！",
-          open: "開く",
-          statusOk: "正常",
-          statusConflict: "競合",
-          statusFailed: "失敗",
-          conflictsLabel: "競合: {files}",
-          noBuildsYet: "まだビルドがありません。",
-          noBranchesBuilt: "ビルドされたブランチはありません。menv.toml を確認してください。",
-          noMatches: "フィルターに一致するブランチはありません。",
-          notBuilt: "未ビルド",
-          pinnedMismatch: "（固定コミット {pinned} が見つからないため {actual} を表示中）",
-          switchBranch: "ブランチを切り替え",
-          loadErrorTitle: "ビルドを読み込めません",
-          backToChooser: "選択画面に戻る",
-          manifestLoadError: "manifest.json を読み込めませんでした: {error}",
-          branchNotFound: "ブランチ '{branch}'（モード '{mode}'）はマニフェストにありません。",
-          modeStatusError: "{name} [{mode}] は {status}{suffix} です",
-          importError: "'{entry}' の読み込みに失敗しました: {error}",
-        },
-        ar: {
-          subtitle: "الأساس {base} · {count} فرع · أُنشئ في {time}",
-          filterPlaceholder: "تصفية الفروع…",
-          modeIsolated: "معزول",
-          modeMerged: "مدموج في الأساس",
-          copyLink: "نسخ الرابط",
-          copied: "تم النسخ!",
-          open: "فتح",
-          statusOk: "تم",
-          statusConflict: "تعارض",
-          statusFailed: "فشل",
-          conflictsLabel: "التعارضات: {files}",
-          noBuildsYet: "لا توجد عمليات بناء بعد.",
-          noBranchesBuilt: "لم يتم بناء أي فرع. تحقق من menv.toml.",
-          noMatches: "لا توجد فروع تطابق عامل التصفية.",
-          notBuilt: "غير مبني",
-          pinnedMismatch: " (لم يتم العثور على الالتزام المثبت {pinned}، يتم عرض {actual})",
-          switchBranch: "تبديل الفرع",
-          loadErrorTitle: "تعذر تحميل البناء",
-          backToChooser: "العودة إلى المحدد",
-          manifestLoadError: "تعذر تحميل manifest.json: {error}",
-          branchNotFound: "لم يتم العثور على الفرع '{branch}' بالوضع '{mode}' في البيان.",
-          modeStatusError: "{name} [{mode}] هو {status}{suffix}",
-          importError: "فشل استيراد '{entry}': {error}",
-        },
-        hi: {
-          subtitle: "बेस {base} · {count} ब्रांच · {time} को बनाया गया",
-          filterPlaceholder: "ब्रांच फ़िल्टर करें…",
-          modeIsolated: "अलग",
-          modeMerged: "बेस में मर्ज किया गया",
-          copyLink: "लिंक कॉपी करें",
-          copied: "कॉपी हो गया!",
-          open: "खोलें",
-          statusOk: "ठीक",
-          statusConflict: "टकराव",
-          statusFailed: "विफल",
-          conflictsLabel: "टकराव: {files}",
-          noBuildsYet: "अभी तक कोई बिल्ड नहीं।",
-          noBranchesBuilt: "कोई ब्रांच बिल्ड नहीं हुई। अपना menv.toml जांचें।",
-          noMatches: "कोई ब्रांच फ़िल्टर से मेल नहीं खाती।",
-          notBuilt: "बिल्ड नहीं हुआ",
-          pinnedMismatch: " (पिन किया गया {pinned} नहीं मिला, {actual} दिखाया जा रहा है)",
-          switchBranch: "ब्रांच बदलें",
-          loadErrorTitle: "बिल्ड लोड नहीं हो सका",
-          backToChooser: "चयन पर वापस जाएं",
-          manifestLoadError: "manifest.json लोड नहीं हो सका: {error}",
-          branchNotFound: "मैनिफेस्ट में ब्रांच '{branch}' और मोड '{mode}' नहीं मिला।",
-          modeStatusError: "{name} [{mode}] {status} है{suffix}",
-          importError: "'{entry}' आयात नहीं हो सका: {error}",
-        },
-      };
-
-      const HTML_LANG = {
-        en: "en-US",
-        de: "de",
-        es: "es",
-        "pt-BR": "pt-BR",
-        it: "it",
-        fr: "fr",
-        af: "af",
-        ru: "ru",
-        "zh-CN": "zh-CN",
-        yue: "zh-HK",
-        ja: "ja",
-        ar: "ar",
-        hi: "hi",
-      };
-
-      function detectLocale() {
-        const candidates =
-          Array.isArray(navigator.languages) && navigator.languages.length
-            ? navigator.languages
-            : [navigator.language];
-
-        for (const candidate of candidates) {
-          const tag = String(candidate || "").toLowerCase().replace(/_/g, "-");
-          if (
-            tag === "yue" ||
-            tag.startsWith("yue-") ||
-            (tag.startsWith("zh") && (tag.includes("-hk") || tag.includes("-mo")))
-          ) {
-            return "yue";
-          }
-          if (tag === "pt" || tag.startsWith("pt-")) return "pt-BR";
-          if (tag === "zh" || tag.startsWith("zh-")) return "zh-CN";
-          if (tag === "en" || tag.startsWith("en-")) return "en";
-          if (tag === "de" || tag.startsWith("de-")) return "de";
-          if (tag === "es" || tag.startsWith("es-")) return "es";
-          if (tag === "it" || tag.startsWith("it-")) return "it";
-          if (tag === "fr" || tag.startsWith("fr-")) return "fr";
-          if (tag === "af" || tag.startsWith("af-")) return "af";
-          if (tag === "ru" || tag.startsWith("ru-")) return "ru";
-          if (tag === "ja" || tag.startsWith("ja-")) return "ja";
-          if (tag === "ar" || tag.startsWith("ar-")) return "ar";
-          if (tag === "hi" || tag.startsWith("hi-")) return "hi";
-        }
-
-        return "en";
-      }
-
-      const locale = detectLocale();
-      const strings = TRANSLATIONS[locale] ?? TRANSLATIONS.en;
-      const htmlLang = HTML_LANG[locale] ?? "en";
-      document.documentElement.lang = htmlLang;
-      document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
-
-      function t(key, vars = {}) {
-        const template = strings[key] ?? TRANSLATIONS.en[key] ?? key;
-        return template.replace(/\{(\w+)\}/g, (match, name) =>
-          Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match
-        );
-      }
-
-      function statusLabel(status) {
-        if (status === "ok") return t("statusOk");
-        if (status === "conflict") return t("statusConflict");
-        if (status === "failed") return t("statusFailed");
-        return status;
-      }
-
-      function createElement(tag, attrs = {}, ...children) {
-        const node = document.createElement(tag);
-
-        for (const [key, value] of Object.entries(attrs)) {
-          if (value == null || value === false) continue;
-
-          if (key === "class") node.className = value;
-          else if (key === "text") node.textContent = value;
-          else if (key === "dataset") Object.assign(node.dataset, value);
-          else if (key.startsWith("on") && typeof value === "function") {
-            node.addEventListener(key.slice(2).toLowerCase(), value);
-          } else if (value === true) node.setAttribute(key, "");
-          else node.setAttribute(key, String(value));
-        }
-
-        for (const child of children.flat()) {
-          if (child == null || child === false) continue;
-          node.append(child instanceof Node ? child : document.createTextNode(String(child)));
-        }
-
-        return node;
-      }
-
-      const formatTime = (unix) =>
-        unix ? new Date(unix * 1000).toLocaleString(htmlLang) : t("notBuilt");
-
-      const shortenSha = (sha) => (sha ? sha.slice(0, 8) : "—");
-
-      // Build the shareable/pinned URL for a branch mode. The sha query param
-      // documents which commit the link was generated for.
-      function createSelectionUrl(branchId, mode, sha) {
-        const url = new URL(location.href);
-        url.search = "";
-        url.hash = "";
-        url.searchParams.set("branch", branchId);
-        url.searchParams.set("mode", mode);
-        if (sha) url.searchParams.set("sha", sha);
-        return url;
-      }
-
-      function createChooserUrl() {
-        const url = new URL(location.href);
-        url.search = "";
-        url.hash = "";
-        return url;
-      }
-
-      async function copyShareableLink(url, button) {
-        const text = url.href;
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          const area = document.createElement("textarea");
-          area.value = text;
-          document.body.append(area);
-          area.select();
-          document.execCommand("copy");
-          area.remove();
-        }
-
-        const original = button.textContent;
-        button.textContent = t("copied");
-        setTimeout(() => {
-          button.textContent = original;
-        }, 1200);
-      }
-
-      function createStatusBadge(status) {
-        return createElement("span", {
-          class: `badge status-${status}`,
-          text: statusLabel(status),
-        });
-      }
-
-      function renderModeRow(branch, mode, info) {
-        const label = mode === "merged" ? t("modeMerged") : t("modeIsolated");
-        const canOpen = info.status === "ok";
-        const url = createSelectionUrl(branch.id, mode, info.sha);
-
-        const details = [
-          createElement("span", { class: "mono", text: shortenSha(info.sha) }),
-          info.baseSha
-            ? createElement("span", { class: "mono dim", text: `← ${shortenSha(info.baseSha)}` })
-            : null,
-          createElement("span", { class: "dim", text: formatTime(info.builtAt) }),
-        ];
-
-        const extras = [];
-        if (info.error) {
-          extras.push(createElement("div", { class: "error-text", text: info.error }));
-        }
-        if (info.conflictFiles?.length) {
-          extras.push(
-            createElement("div", {
-              class: "conflict-files",
-              text: t("conflictsLabel", { files: info.conflictFiles.join(", ") }),
-            })
-          );
-        }
-
-        return createElement(
-          "div",
-          { class: "mode-row" },
-          createElement(
-            "div",
-            { class: "mode-main" },
-            createElement(
-              "div",
-              { class: "mode-title" },
-              createElement("span", { text: label }),
-              createStatusBadge(info.status)
-            ),
-            createElement("div", { class: "mode-details" }, details),
-            extras
-          ),
-          createElement(
-            "div",
-            { class: "mode-actions" },
-            createElement("button", {
-              class: "ghost-btn",
-              text: t("copyLink"),
-              disabled: !canOpen,
-              onclick: (event) => copyShareableLink(url, event.currentTarget),
-            }),
-            createElement("button", {
-              class: "open-btn",
-              text: canOpen ? t("open") : statusLabel(info.status),
-              disabled: !canOpen,
-              onclick: () => {
-                location.href = url.href;
-              },
-            })
-          )
-        );
-      }
-
-      function renderBranchCard(branch) {
-        const modeRows = Object.entries(branch.modes ?? {}).map(([mode, info]) =>
-          renderModeRow(branch, mode, info)
-        );
-
-        return createElement(
-          "article",
-          {
-            class: "card",
-            dataset: {
-              search: [branch.id, branch.name, branch.alias ?? ""].join(" ").toLowerCase(),
-            },
-          },
-          createElement(
-            "div",
-            { class: "card-head" },
-            createElement(
-              "div",
-              {},
-              createElement("h2", { text: branch.alias || branch.name }),
-              branch.alias ? createElement("div", { class: "mono sub", text: branch.name }) : null
-            ),
-            createElement("span", { class: "id-pill", text: branch.id })
-          ),
-          createElement(
-            "div",
-            { class: "modes" },
-            modeRows.length ? modeRows : createElement("div", { class: "dim", text: t("noBuildsYet") })
-          )
-        );
-      }
-
-      function renderChooser(manifest) {
-        screen.replaceChildren();
-
-        const cards = createElement(
-          "div",
-          { class: "cards" },
-          manifest.branches.map((branch) => renderBranchCard(branch))
-        );
-
-        const empty = createElement("div", {
-          class: "empty hidden",
-          text: t("noMatches"),
-        });
-
-        const filter = (query) => {
-          const needle = query.trim().toLowerCase();
-          let visible = 0;
-          for (const card of cards.children) {
-            const match = !needle || card.dataset.search.includes(needle);
-            card.classList.toggle("hidden", !match);
-            if (match) visible += 1;
-          }
-          empty.classList.toggle("hidden", visible !== 0 || !manifest.branches.length);
-        };
-
-        screen.append(
-          createElement(
-            "header",
-            { class: "header" },
-            createElement(
-              "div",
-              {},
-              createElement("h1", { text: "menv" }),
-              createElement("p", {
-                class: "subtitle",
-                text: t("subtitle", {
-                  base: manifest.baseBranch ?? "—",
-                  count: manifest.branches.length,
-                  time: formatTime(manifest.generatedAt),
-                }),
-              })
-            ),
-            createElement("input", {
-              class: "search",
-              type: "search",
-              placeholder: t("filterPlaceholder"),
-              "aria-label": t("filterPlaceholder"),
-              oninput: (event) => filter(event.currentTarget.value),
-            })
-          ),
-          manifest.branches.length
-            ? cards
-            : createElement("div", { class: "empty", text: t("noBranchesBuilt") }),
-          empty
-        );
-      }
-
-      // Find the root element the app mounts into, or create a matching one when
-      // the page has not defined it yet.
-      function ensureRoot(selector) {
-        const trimmed = (selector || "#root").trim();
-        let root = document.querySelector(trimmed);
-        if (root) return root;
-
-        root = document.createElement("div");
-        if (trimmed.startsWith("#")) root.id = trimmed.slice(1);
-        else if (trimmed.startsWith(".")) root.className = trimmed.slice(1);
-        else root.id = trimmed || "root";
-
-        document.body.append(root);
-        return root;
-      }
-
-      function renderToolbar(branch, mode, info) {
-        const pinnedMismatch =
-          selectedSha && info.sha && selectedSha !== info.sha
-            ? t("pinnedMismatch", {
-                pinned: shortenSha(selectedSha),
-                actual: shortenSha(info.sha),
-              })
-            : "";
-
-        document.body.append(
-          createElement(
-            "div",
-            { class: "menv-toolbar" },
-            createElement("span", { text: branch.alias || branch.name }),
-            createElement("span", { class: "dim", text: "·" }),
-            createElement("span", { text: mode }),
-            createElement("span", { class: "mono", text: shortenSha(info.sha) }),
-            pinnedMismatch ? createElement("span", { class: "dim", text: pinnedMismatch }) : null,
-            createElement("button", {
-              class: "ghost-btn",
-              text: t("switchBranch"),
-              onclick: () => {
-                location.href = createChooserUrl().href;
-              },
-            })
-          )
-        );
-      }
-
-      function renderLoadError(message) {
-        document.body.append(
-          createElement(
-            "div",
-            { class: "overlay" },
-            createElement(
-              "div",
-              { class: "dialog" },
-              createElement("h2", { text: t("loadErrorTitle") }),
-              createElement("p", { class: "error-text", text: message }),
-              createElement("button", {
-                class: "open-btn",
-                text: t("backToChooser"),
-                onclick: () => {
-                  location.href = createChooserUrl().href;
+            const TRANSLATIONS = {
+                en: {
+                    subtitle:
+                        "base {base} · {count} branch(es) · generated {time}",
+                    filterPlaceholder: "Filter branches…",
+                    languageLabel: "Language",
+                    modeIsolated: "Isolated",
+                    modeMerged: "Merged onto base",
+                    copyLink: "Copy link",
+                    copied: "Copied!",
+                    open: "Open",
+                    statusOk: "ok",
+                    statusConflict: "conflict",
+                    statusFailed: "failed",
+                    conflictsLabel: "conflicts: {files}",
+                    noBuildsYet: "No builds yet.",
+                    noBranchesBuilt:
+                        "No branches were built. Check your menv.toml.",
+                    noMatches: "No branches match the filter.",
+                    notBuilt: "not built",
+                    pinnedMismatch:
+                        " (pinned {pinned} not found, showing {actual})",
+                    switchBranch: "Switch branch",
+                    loadErrorTitle: "Unable to load build",
+                    backToChooser: "Back to chooser",
+                    manifestLoadError: "Could not load manifest.json: {error}",
+                    branchNotFound:
+                        "Branch '{branch}' with mode '{mode}' was not found in the manifest.",
+                    modeStatusError: "{name} [{mode}] is {status}{suffix}",
+                    importError: "Failed to import '{entry}': {error}",
                 },
-              })
-            )
-          )
-        );
-      }
+                de: {
+                    subtitle:
+                        "Basis {base} · {count} Branches · erstellt {time}",
+                    filterPlaceholder: "Branches filtern…",
+                    languageLabel: "Sprache",
+                    modeIsolated: "Isoliert",
+                    modeMerged: "Mit Basis zusammengeführt",
+                    copyLink: "Link kopieren",
+                    copied: "Kopiert!",
+                    open: "Öffnen",
+                    statusOk: "ok",
+                    statusConflict: "Konflikt",
+                    statusFailed: "fehlgeschlagen",
+                    conflictsLabel: "Konflikte: {files}",
+                    noBuildsYet: "Noch keine Builds.",
+                    noBranchesBuilt:
+                        "Keine Branches wurden gebaut. Prüfe deine menv.toml.",
+                    noMatches: "Keine Branches entsprechen dem Filter.",
+                    notBuilt: "nicht gebaut",
+                    pinnedMismatch:
+                        " (angehefteter Commit {pinned} nicht gefunden, zeige {actual})",
+                    switchBranch: "Branch wechseln",
+                    loadErrorTitle: "Build konnte nicht geladen werden",
+                    backToChooser: "Zurück zur Übersicht",
+                    manifestLoadError:
+                        "manifest.json konnte nicht geladen werden: {error}",
+                    branchNotFound:
+                        "Branch '{branch}' mit Modus '{mode}' wurde im Manifest nicht gefunden.",
+                    modeStatusError: "{name} [{mode}] ist {status}{suffix}",
+                    importError: "Import von '{entry}' fehlgeschlagen: {error}",
+                },
+                es: {
+                    subtitle: "base {base} · {count} rama(s) · generado {time}",
+                    filterPlaceholder: "Filtrar ramas…",
+                    languageLabel: "Idioma",
+                    modeIsolated: "Aislado",
+                    modeMerged: "Fusionado con la base",
+                    copyLink: "Copiar enlace",
+                    copied: "¡Copiado!",
+                    open: "Abrir",
+                    statusOk: "ok",
+                    statusConflict: "conflicto",
+                    statusFailed: "fallido",
+                    conflictsLabel: "conflictos: {files}",
+                    noBuildsYet: "Aún no hay compilaciones.",
+                    noBranchesBuilt:
+                        "No se compiló ninguna rama. Revisa tu menv.toml.",
+                    noMatches: "Ninguna rama coincide con el filtro.",
+                    notBuilt: "sin compilar",
+                    pinnedMismatch:
+                        " (commit fijado {pinned} no encontrado, mostrando {actual})",
+                    switchBranch: "Cambiar de rama",
+                    loadErrorTitle: "No se pudo cargar la compilación",
+                    backToChooser: "Volver al selector",
+                    manifestLoadError:
+                        "No se pudo cargar manifest.json: {error}",
+                    branchNotFound:
+                        "La rama '{branch}' con el modo '{mode}' no se encontró en el manifiesto.",
+                    modeStatusError: "{name} [{mode}] es {status}{suffix}",
+                    importError: "No se pudo importar '{entry}': {error}",
+                },
+                "pt-BR": {
+                    subtitle:
+                        "base {base} · {count} branch(es) · gerado em {time}",
+                    filterPlaceholder: "Filtrar branches…",
+                    languageLabel: "Idioma",
+                    modeIsolated: "Isolado",
+                    modeMerged: "Mesclado na base",
+                    copyLink: "Copiar link",
+                    copied: "Copiado!",
+                    open: "Abrir",
+                    statusOk: "ok",
+                    statusConflict: "conflito",
+                    statusFailed: "falhou",
+                    conflictsLabel: "conflitos: {files}",
+                    noBuildsYet: "Nenhum build ainda.",
+                    noBranchesBuilt:
+                        "Nenhuma branch foi compilada. Verifique seu menv.toml.",
+                    noMatches: "Nenhuma branch corresponde ao filtro.",
+                    notBuilt: "não compilado",
+                    pinnedMismatch:
+                        " (commit fixado {pinned} não encontrado; exibindo {actual})",
+                    switchBranch: "Trocar de branch",
+                    loadErrorTitle: "Não foi possível carregar o build",
+                    backToChooser: "Voltar ao seletor",
+                    manifestLoadError:
+                        "Não foi possível carregar manifest.json: {error}",
+                    branchNotFound:
+                        "A branch '{branch}' com o modo '{mode}' não foi encontrada no manifesto.",
+                    modeStatusError: "{name} [{mode}] está {status}{suffix}",
+                    importError: "Falha ao importar '{entry}': {error}",
+                },
+                it: {
+                    subtitle: "base {base} · {count} branch · generato {time}",
+                    filterPlaceholder: "Filtra branch…",
+                    languageLabel: "Lingua",
+                    modeIsolated: "Isolato",
+                    modeMerged: "Unito alla base",
+                    copyLink: "Copia link",
+                    copied: "Copiato!",
+                    open: "Apri",
+                    statusOk: "ok",
+                    statusConflict: "conflitto",
+                    statusFailed: "non riuscito",
+                    conflictsLabel: "conflitti: {files}",
+                    noBuildsYet: "Ancora nessuna build.",
+                    noBranchesBuilt:
+                        "Nessun branch è stato compilato. Controlla il tuo menv.toml.",
+                    noMatches: "Nessun branch corrisponde al filtro.",
+                    notBuilt: "non compilato",
+                    pinnedMismatch:
+                        " (commit fissato {pinned} non trovato, mostro {actual})",
+                    switchBranch: "Cambia branch",
+                    loadErrorTitle: "Impossibile caricare la build",
+                    backToChooser: "Torna al selettore",
+                    manifestLoadError:
+                        "Impossibile caricare manifest.json: {error}",
+                    branchNotFound:
+                        "Il branch '{branch}' con modalità '{mode}' non è stato trovato nel manifest.",
+                    modeStatusError: "{name} [{mode}] è {status}{suffix}",
+                    importError: "Impossibile importare '{entry}': {error}",
+                },
+                fr: {
+                    subtitle:
+                        "base {base} · {count} branche(s) · généré le {time}",
+                    filterPlaceholder: "Filtrer les branches…",
+                    languageLabel: "Langue",
+                    modeIsolated: "Isolée",
+                    modeMerged: "Fusionnée sur la base",
+                    copyLink: "Copier le lien",
+                    copied: "Copié !",
+                    open: "Ouvrir",
+                    statusOk: "ok",
+                    statusConflict: "conflit",
+                    statusFailed: "échec",
+                    conflictsLabel: "conflits : {files}",
+                    noBuildsYet: "Aucun build pour l’instant.",
+                    noBranchesBuilt:
+                        "Aucune branche n’a été compilée. Vérifiez votre menv.toml.",
+                    noMatches: "Aucune branche ne correspond au filtre.",
+                    notBuilt: "non compilé",
+                    pinnedMismatch:
+                        " (commit épinglé {pinned} introuvable, affichage de {actual})",
+                    switchBranch: "Changer de branche",
+                    loadErrorTitle: "Impossible de charger le build",
+                    backToChooser: "Retour au sélecteur",
+                    manifestLoadError:
+                        "Impossible de charger manifest.json : {error}",
+                    branchNotFound:
+                        "La branche '{branch}' avec le mode '{mode}' est introuvable dans le manifeste.",
+                    modeStatusError: "{name} [{mode}] est {status}{suffix}",
+                    importError: "Échec de l’import de '{entry}' : {error}",
+                },
+                af: {
+                    subtitle:
+                        "basis {base} · {count} tak(ke) · gegenereer {time}",
+                    filterPlaceholder: "Filter takke…",
+                    languageLabel: "Taal",
+                    modeIsolated: "Geïsoleer",
+                    modeMerged: "Saamgevoeg met basis",
+                    copyLink: "Kopieer skakel",
+                    copied: "Gekopieer!",
+                    open: "Open",
+                    statusOk: "ok",
+                    statusConflict: "konflik",
+                    statusFailed: "misluk",
+                    conflictsLabel: "konflikte: {files}",
+                    noBuildsYet: "Nog geen boue nie.",
+                    noBranchesBuilt:
+                        "Geen takke is gebou nie. Kyk na jou menv.toml.",
+                    noMatches: "Geen takke pas by die filter nie.",
+                    notBuilt: "nie gebou nie",
+                    pinnedMismatch:
+                        " (vasgepande {pinned} nie gevind nie, wys {actual})",
+                    switchBranch: "Wissel tak",
+                    loadErrorTitle: "Kan nie bouwerk laai nie",
+                    backToChooser: "Terug na kieser",
+                    manifestLoadError:
+                        "Kon nie manifest.json laai nie: {error}",
+                    branchNotFound:
+                        "Tak '{branch}' met modus '{mode}' is nie in die manifest gevind nie.",
+                    modeStatusError: "{name} [{mode}] is {status}{suffix}",
+                    importError: "Kon nie '{entry}' invoer nie: {error}",
+                },
+                ru: {
+                    subtitle: "база {base} · веток: {count} · создано {time}",
+                    filterPlaceholder: "Фильтр веток…",
+                    languageLabel: "Язык",
+                    modeIsolated: "Изолированная",
+                    modeMerged: "Слито с базовой",
+                    copyLink: "Копировать ссылку",
+                    copied: "Скопировано!",
+                    open: "Открыть",
+                    statusOk: "ок",
+                    statusConflict: "конфликт",
+                    statusFailed: "ошибка",
+                    conflictsLabel: "конфликты: {files}",
+                    noBuildsYet: "Сборок пока нет.",
+                    noBranchesBuilt:
+                        "Ни одна ветка не была собрана. Проверьте menv.toml.",
+                    noMatches: "Нет веток, соответствующих фильтру.",
+                    notBuilt: "не собрано",
+                    pinnedMismatch:
+                        " (закреплённый коммит {pinned} не найден, показан {actual})",
+                    switchBranch: "Сменить ветку",
+                    loadErrorTitle: "Не удалось загрузить сборку",
+                    backToChooser: "Назад к выбору",
+                    manifestLoadError:
+                        "Не удалось загрузить manifest.json: {error}",
+                    branchNotFound:
+                        "Ветка '{branch}' с режимом '{mode}' не найдена в манифесте.",
+                    modeStatusError: "{name} [{mode}] — {status}{suffix}",
+                    importError: "Не удалось импортировать '{entry}': {error}",
+                },
+                "zh-CN": {
+                    subtitle: "基线 {base} · {count} 个分支 · 生成于 {time}",
+                    filterPlaceholder: "筛选分支…",
+                    languageLabel: "语言",
+                    modeIsolated: "独立构建",
+                    modeMerged: "已合并到基线",
+                    copyLink: "复制链接",
+                    copied: "已复制！",
+                    open: "打开",
+                    statusOk: "正常",
+                    statusConflict: "冲突",
+                    statusFailed: "失败",
+                    conflictsLabel: "冲突：{files}",
+                    noBuildsYet: "暂无构建。",
+                    noBranchesBuilt: "未构建任何分支。请检查 menv.toml。",
+                    noMatches: "没有符合筛选条件的分支。",
+                    notBuilt: "未构建",
+                    pinnedMismatch:
+                        "（未找到固定的提交 {pinned}，当前显示 {actual}）",
+                    switchBranch: "切换分支",
+                    loadErrorTitle: "无法加载构建",
+                    backToChooser: "返回选择器",
+                    manifestLoadError: "无法加载 manifest.json：{error}",
+                    branchNotFound:
+                        "在清单中未找到分支 '{branch}' 的模式 '{mode}'。",
+                    modeStatusError: "{name} [{mode}] 状态为 {status}{suffix}",
+                    importError: "无法导入 '{entry}'：{error}",
+                },
+                yue: {
+                    subtitle: "基準 {base} · {count} 個分支 · 生成於 {time}",
+                    filterPlaceholder: "篩選分支…",
+                    languageLabel: "語言",
+                    modeIsolated: "獨立模式",
+                    modeMerged: "已合併到基準",
+                    copyLink: "複製連結",
+                    copied: "已複製！",
+                    open: "開啟",
+                    statusOk: "正常",
+                    statusConflict: "衝突",
+                    statusFailed: "失敗",
+                    conflictsLabel: "衝突：{files}",
+                    noBuildsYet: "仲未有建置。",
+                    noBranchesBuilt: "未建置任何分支。請檢查 menv.toml。",
+                    noMatches: "冇分支符合篩選條件。",
+                    notBuilt: "未建置",
+                    pinnedMismatch:
+                        "（搵唔到指定提交 {pinned}，而家顯示 {actual}）",
+                    switchBranch: "切換分支",
+                    loadErrorTitle: "載入唔到建置",
+                    backToChooser: "返回選擇器",
+                    manifestLoadError: "載入唔到 manifest.json：{error}",
+                    branchNotFound:
+                        "喺清單入面搵唔到分支 '{branch}' 嘅模式 '{mode}'。",
+                    modeStatusError: "{name} [{mode}] 係 {status}{suffix}",
+                    importError: "匯入唔到 '{entry}'：{error}",
+                },
+                ja: {
+                    subtitle: "ベース {base} · {count} ブランチ · 生成 {time}",
+                    filterPlaceholder: "ブランチを絞り込み…",
+                    languageLabel: "言語",
+                    modeIsolated: "分離",
+                    modeMerged: "ベースにマージ済み",
+                    copyLink: "リンクをコピー",
+                    copied: "コピーしました！",
+                    open: "開く",
+                    statusOk: "正常",
+                    statusConflict: "競合",
+                    statusFailed: "失敗",
+                    conflictsLabel: "競合: {files}",
+                    noBuildsYet: "まだビルドがありません。",
+                    noBranchesBuilt:
+                        "ビルドされたブランチはありません。menv.toml を確認してください。",
+                    noMatches: "フィルターに一致するブランチはありません。",
+                    notBuilt: "未ビルド",
+                    pinnedMismatch:
+                        "（固定コミット {pinned} が見つからないため {actual} を表示中）",
+                    switchBranch: "ブランチを切り替え",
+                    loadErrorTitle: "ビルドを読み込めません",
+                    backToChooser: "選択画面に戻る",
+                    manifestLoadError:
+                        "manifest.json を読み込めませんでした: {error}",
+                    branchNotFound:
+                        "ブランチ '{branch}'（モード '{mode}'）はマニフェストにありません。",
+                    modeStatusError: "{name} [{mode}] は {status}{suffix} です",
+                    importError: "'{entry}' の読み込みに失敗しました: {error}",
+                },
+                ar: {
+                    subtitle: "الأساس {base} · {count} فرع · أُنشئ في {time}",
+                    filterPlaceholder: "تصفية الفروع…",
+                    languageLabel: "اللغة",
+                    modeIsolated: "معزول",
+                    modeMerged: "مدموج في الأساس",
+                    copyLink: "نسخ الرابط",
+                    copied: "تم النسخ!",
+                    open: "فتح",
+                    statusOk: "تم",
+                    statusConflict: "تعارض",
+                    statusFailed: "فشل",
+                    conflictsLabel: "التعارضات: {files}",
+                    noBuildsYet: "لا توجد عمليات بناء بعد.",
+                    noBranchesBuilt: "لم يتم بناء أي فرع. تحقق من menv.toml.",
+                    noMatches: "لا توجد فروع تطابق عامل التصفية.",
+                    notBuilt: "غير مبني",
+                    pinnedMismatch:
+                        " (لم يتم العثور على الالتزام المثبت {pinned}، يتم عرض {actual})",
+                    switchBranch: "تبديل الفرع",
+                    loadErrorTitle: "تعذر تحميل البناء",
+                    backToChooser: "العودة إلى المحدد",
+                    manifestLoadError: "تعذر تحميل manifest.json: {error}",
+                    branchNotFound:
+                        "لم يتم العثور على الفرع '{branch}' بالوضع '{mode}' في البيان.",
+                    modeStatusError: "{name} [{mode}] هو {status}{suffix}",
+                    importError: "فشل استيراد '{entry}': {error}",
+                },
+                hi: {
+                    subtitle: "बेस {base} · {count} ब्रांच · {time} को बनाया गया",
+                    filterPlaceholder: "ब्रांच फ़िल्टर करें…",
+                    languageLabel: "भाषा",
+                    modeIsolated: "अलग",
+                    modeMerged: "बेस में मर्ज किया गया",
+                    copyLink: "लिंक कॉपी करें",
+                    copied: "कॉपी हो गया!",
+                    open: "खोलें",
+                    statusOk: "ठीक",
+                    statusConflict: "टकराव",
+                    statusFailed: "विफल",
+                    conflictsLabel: "टकराव: {files}",
+                    noBuildsYet: "अभी तक कोई बिल्ड नहीं।",
+                    noBranchesBuilt:
+                        "कोई ब्रांच बिल्ड नहीं हुई। अपना menv.toml जांचें।",
+                    noMatches: "कोई ब्रांच फ़िल्टर से मेल नहीं खाती।",
+                    notBuilt: "बिल्ड नहीं हुआ",
+                    pinnedMismatch:
+                        " (पिन किया गया {pinned} नहीं मिला, {actual} दिखाया जा रहा है)",
+                    switchBranch: "ब्रांच बदलें",
+                    loadErrorTitle: "बिल्ड लोड नहीं हो सका",
+                    backToChooser: "चयन पर वापस जाएं",
+                    manifestLoadError: "manifest.json लोड नहीं हो सका: {error}",
+                    branchNotFound:
+                        "मैनिफेस्ट में ब्रांच '{branch}' और मोड '{mode}' नहीं मिला।",
+                    modeStatusError: "{name} [{mode}] {status} है{suffix}",
+                    importError: "'{entry}' आयात नहीं हो सका: {error}",
+                },
+            };
 
-      // Load the selected artifact. Module builds are dynamically imported into
-      // the root element; the ?v=<sha> query busts the browser module cache when
-      // a branch is rebuilt. Builds that only emit HTML are loaded in an iframe.
-      // Branch switches always navigate (full reload) because an imported ES
-      // module and its injected CSS cannot be unloaded cleanly.
-      function mountApp(manifest, branch, mode, info) {
-        ensureRoot(manifest.rootSelector);
-        screen.remove();
-        renderToolbar(branch, mode, info);
+            const HTML_LANG = {
+                en: "en-US",
+                de: "de",
+                es: "es",
+                "pt-BR": "pt-BR",
+                it: "it",
+                fr: "fr",
+                af: "af",
+                ru: "ru",
+                "zh-CN": "zh-CN",
+                yue: "zh-HK",
+                ja: "ja",
+                ar: "ar",
+                hi: "hi",
+            };
 
-        if (info.kind === "iframe") {
-          document.body.append(
-            createElement("iframe", { class: "menv-frame", src: `./${info.entry}` })
-          );
-          return;
-        }
+            const LOCALE_LABELS = {
+                en: "English",
+                de: "Deutsch",
+                es: "Español",
+                "pt-BR": "Português (Brasil)",
+                it: "Italiano",
+                fr: "Français",
+                af: "Afrikaans",
+                ru: "Русский",
+                "zh-CN": "简体中文",
+                yue: "廣東話",
+                ja: "日本語",
+                ar: "العربية",
+                hi: "हिन्दी",
+            };
 
-        const version = encodeURIComponent(info.sha || "dev");
-        import(`./${info.entry}?v=${version}`).catch((error) => {
-          renderLoadError(
-            t("importError", { entry: info.entry, error: error?.message ?? error })
-          );
-        });
-      }
+            const LOCALE_STORAGE_KEY = "menv.locale";
 
-      function loadSelectedBuild(manifest) {
-        const branch = manifest.branches.find((item) => item.id === selectedBranch);
-        const info = branch?.modes?.[selectedMode];
+            function isSupportedLocale(code) {
+                return (
+                    typeof code === "string" &&
+                    Object.prototype.hasOwnProperty.call(TRANSLATIONS, code)
+                );
+            }
 
-        if (!branch || !info) {
-          renderLoadError(
-            t("branchNotFound", { branch: selectedBranch, mode: selectedMode })
-          );
-          return;
-        }
+            function readStoredLocale() {
+                try {
+                    const stored =
+                        window.localStorage.getItem(LOCALE_STORAGE_KEY);
+                    return isSupportedLocale(stored) ? stored : null;
+                } catch {
+                    return null;
+                }
+            }
 
-        if (info.status !== "ok") {
-          const suffix = info.error ? `: ${info.error}` : "";
-          renderLoadError(
-            t("modeStatusError", {
-              name: branch.alias || branch.name,
-              mode: selectedMode,
-              status: statusLabel(info.status),
-              suffix,
-            })
-          );
-          return;
-        }
+            function saveLocale(code) {
+                try {
+                    window.localStorage.setItem(LOCALE_STORAGE_KEY, code);
+                } catch {
+                    // Storage can be unavailable, for example in privacy modes.
+                }
+            }
 
-        mountApp(manifest, branch, selectedMode, info);
-      }
+            function detectLocale() {
+                const stored = readStoredLocale();
+                if (stored) return stored;
 
-      // Without a branch parameter the page shows the chooser; with one it loads
-      // that branch build directly (the chooser is skipped after a reload).
-      async function startBootScreen() {
-        let manifest;
-        try {
-          const response = await fetch("./manifest.json", { cache: "no-store" });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          manifest = await response.json();
-        } catch (error) {
-          renderLoadError(t("manifestLoadError", { error: error?.message ?? error }));
-          return;
-        }
+                const candidates =
+                    Array.isArray(navigator.languages) &&
+                    navigator.languages.length
+                        ? navigator.languages
+                        : [navigator.language];
 
-        if (selectedBranch) loadSelectedBuild(manifest);
-        else renderChooser(manifest);
-      }
+                for (const candidate of candidates) {
+                    const tag = String(candidate || "")
+                        .toLowerCase()
+                        .replace(/_/g, "-");
+                    if (
+                        tag === "yue" ||
+                        tag.startsWith("yue-") ||
+                        (tag.startsWith("zh") &&
+                            (tag.includes("-hk") || tag.includes("-mo")))
+                    ) {
+                        return "yue";
+                    }
+                    if (tag === "pt" || tag.startsWith("pt-")) return "pt-BR";
+                    if (tag === "zh" || tag.startsWith("zh-")) return "zh-CN";
+                    if (tag === "en" || tag.startsWith("en-")) return "en";
+                    if (tag === "de" || tag.startsWith("de-")) return "de";
+                    if (tag === "es" || tag.startsWith("es-")) return "es";
+                    if (tag === "it" || tag.startsWith("it-")) return "it";
+                    if (tag === "fr" || tag.startsWith("fr-")) return "fr";
+                    if (tag === "af" || tag.startsWith("af-")) return "af";
+                    if (tag === "ru" || tag.startsWith("ru-")) return "ru";
+                    if (tag === "ja" || tag.startsWith("ja-")) return "ja";
+                    if (tag === "ar" || tag.startsWith("ar-")) return "ar";
+                    if (tag === "hi" || tag.startsWith("hi-")) return "hi";
+                }
 
-      startBootScreen();
-    </script>
-  </body>
+                return "en";
+            }
+
+            const locale = detectLocale();
+            const strings = TRANSLATIONS[locale] ?? TRANSLATIONS.en;
+            const htmlLang = HTML_LANG[locale] ?? "en";
+            document.documentElement.lang = htmlLang;
+            document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+
+            function t(key, vars = {}) {
+                const template = strings[key] ?? TRANSLATIONS.en[key] ?? key;
+                return template.replace(/\{(\w+)\}/g, (match, name) =>
+                    Object.prototype.hasOwnProperty.call(vars, name)
+                        ? String(vars[name])
+                        : match,
+                );
+            }
+
+            function statusLabel(status) {
+                if (status === "ok") return t("statusOk");
+                if (status === "conflict") return t("statusConflict");
+                if (status === "failed") return t("statusFailed");
+                return status;
+            }
+
+            function createElement(tag, attrs = {}, ...children) {
+                const node = document.createElement(tag);
+
+                for (const [key, value] of Object.entries(attrs)) {
+                    if (value == null || value === false) continue;
+
+                    if (key === "class") node.className = value;
+                    else if (key === "text") node.textContent = value;
+                    else if (key === "dataset")
+                        Object.assign(node.dataset, value);
+                    else if (
+                        key.startsWith("on") &&
+                        typeof value === "function"
+                    ) {
+                        node.addEventListener(
+                            key.slice(2).toLowerCase(),
+                            value,
+                        );
+                    } else if (value === true) node.setAttribute(key, "");
+                    else node.setAttribute(key, String(value));
+                }
+
+                for (const child of children.flat()) {
+                    if (child == null || child === false) continue;
+                    node.append(
+                        child instanceof Node
+                            ? child
+                            : document.createTextNode(String(child)),
+                    );
+                }
+
+                return node;
+            }
+
+            function createLanguageSelect() {
+                const select = createElement("select", {
+                    class: "language-select",
+                    "aria-label": t("languageLabel"),
+                    title: t("languageLabel"),
+                    onchange: (event) => {
+                        const next = event.currentTarget.value;
+                        if (!isSupportedLocale(next) || next === locale) return;
+                        saveLocale(next);
+                        location.reload();
+                    },
+                });
+
+                for (const [code, label] of Object.entries(LOCALE_LABELS)) {
+                    select.append(
+                        createElement("option", { value: code, text: label }),
+                    );
+                }
+                select.value = locale;
+                return select;
+            }
+
+            const formatTime = (unix) =>
+                unix
+                    ? new Date(unix * 1000).toLocaleString(htmlLang)
+                    : t("notBuilt");
+
+            const shortenSha = (sha) => (sha ? sha.slice(0, 8) : "—");
+
+            // Build the shareable/pinned URL for a branch mode. The sha query param
+            // documents which commit the link was generated for.
+            function createSelectionUrl(branchId, mode, sha) {
+                const url = new URL(location.href);
+                url.search = "";
+                url.hash = "";
+                url.searchParams.set("branch", branchId);
+                url.searchParams.set("mode", mode);
+                if (sha) url.searchParams.set("sha", sha);
+                return url;
+            }
+
+            function createChooserUrl() {
+                const url = new URL(location.href);
+                url.search = "";
+                url.hash = "";
+                return url;
+            }
+
+            async function copyShareableLink(url, button) {
+                const text = url.href;
+                try {
+                    await navigator.clipboard.writeText(text);
+                } catch {
+                    const area = document.createElement("textarea");
+                    area.value = text;
+                    document.body.append(area);
+                    area.select();
+                    document.execCommand("copy");
+                    area.remove();
+                }
+
+                const original = button.textContent;
+                button.textContent = t("copied");
+                setTimeout(() => {
+                    button.textContent = original;
+                }, 1200);
+            }
+
+            function createStatusBadge(status) {
+                return createElement("span", {
+                    class: `badge status-${status}`,
+                    text: statusLabel(status),
+                });
+            }
+
+            function renderModeRow(branch, mode, info) {
+                const label =
+                    mode === "merged" ? t("modeMerged") : t("modeIsolated");
+                const canOpen = info.status === "ok";
+                const url = createSelectionUrl(branch.id, mode, info.sha);
+
+                const details = [
+                    createElement("span", {
+                        class: "mono",
+                        text: shortenSha(info.sha),
+                    }),
+                    info.baseSha
+                        ? createElement("span", {
+                              class: "mono dim",
+                              text: `← ${shortenSha(info.baseSha)}`,
+                          })
+                        : null,
+                    createElement("span", {
+                        class: "dim",
+                        text: formatTime(info.builtAt),
+                    }),
+                ];
+
+                const extras = [];
+                if (info.error) {
+                    extras.push(
+                        createElement("div", {
+                            class: "error-text",
+                            text: info.error,
+                        }),
+                    );
+                }
+                if (info.conflictFiles?.length) {
+                    extras.push(
+                        createElement("div", {
+                            class: "conflict-files",
+                            text: t("conflictsLabel", {
+                                files: info.conflictFiles.join(", "),
+                            }),
+                        }),
+                    );
+                }
+
+                return createElement(
+                    "div",
+                    { class: "mode-row" },
+                    createElement(
+                        "div",
+                        { class: "mode-main" },
+                        createElement(
+                            "div",
+                            { class: "mode-title" },
+                            createElement("span", { text: label }),
+                            createStatusBadge(info.status),
+                        ),
+                        createElement(
+                            "div",
+                            { class: "mode-details" },
+                            details,
+                        ),
+                        extras,
+                    ),
+                    createElement(
+                        "div",
+                        { class: "mode-actions" },
+                        createElement("button", {
+                            class: "ghost-btn",
+                            text: t("copyLink"),
+                            disabled: !canOpen,
+                            onclick: (event) =>
+                                copyShareableLink(url, event.currentTarget),
+                        }),
+                        createElement("button", {
+                            class: "open-btn",
+                            text: canOpen
+                                ? t("open")
+                                : statusLabel(info.status),
+                            disabled: !canOpen,
+                            onclick: () => {
+                                location.href = url.href;
+                            },
+                        }),
+                    ),
+                );
+            }
+
+            function renderBranchCard(branch) {
+                const modeRows = Object.entries(branch.modes ?? {}).map(
+                    ([mode, info]) => renderModeRow(branch, mode, info),
+                );
+
+                return createElement(
+                    "article",
+                    {
+                        class: "card",
+                        dataset: {
+                            search: [branch.id, branch.name, branch.alias ?? ""]
+                                .join(" ")
+                                .toLowerCase(),
+                        },
+                    },
+                    createElement(
+                        "div",
+                        { class: "card-head" },
+                        createElement(
+                            "div",
+                            {},
+                            createElement("h2", {
+                                text: branch.alias || branch.name,
+                            }),
+                            branch.alias
+                                ? createElement("div", {
+                                      class: "mono sub",
+                                      text: branch.name,
+                                  })
+                                : null,
+                        ),
+                        createElement("span", {
+                            class: "id-pill",
+                            text: branch.id,
+                        }),
+                    ),
+                    createElement(
+                        "div",
+                        { class: "modes" },
+                        modeRows.length
+                            ? modeRows
+                            : createElement("div", {
+                                  class: "dim",
+                                  text: t("noBuildsYet"),
+                              }),
+                    ),
+                );
+            }
+
+            function renderChooser(manifest) {
+                screen.replaceChildren();
+
+                const cards = createElement(
+                    "div",
+                    { class: "cards" },
+                    manifest.branches.map((branch) => renderBranchCard(branch)),
+                );
+
+                const empty = createElement("div", {
+                    class: "empty hidden",
+                    text: t("noMatches"),
+                });
+
+                const filter = (query) => {
+                    const needle = query.trim().toLowerCase();
+                    let visible = 0;
+                    for (const card of cards.children) {
+                        const match =
+                            !needle || card.dataset.search.includes(needle);
+                        card.classList.toggle("hidden", !match);
+                        if (match) visible += 1;
+                    }
+                    empty.classList.toggle(
+                        "hidden",
+                        visible !== 0 || !manifest.branches.length,
+                    );
+                };
+
+                screen.append(
+                    createElement(
+                        "header",
+                        { class: "header" },
+                        createElement(
+                            "div",
+                            {},
+                            createElement("h1", { text: "menv" }),
+                            createElement("p", {
+                                class: "subtitle",
+                                text: t("subtitle", {
+                                    base: manifest.baseBranch ?? "—",
+                                    count: manifest.branches.length,
+                                    time: formatTime(manifest.generatedAt),
+                                }),
+                            }),
+                        ),
+                        createElement(
+                            "div",
+                            { class: "header-controls" },
+                            createElement("input", {
+                                class: "search",
+                                type: "search",
+                                placeholder: t("filterPlaceholder"),
+                                "aria-label": t("filterPlaceholder"),
+                                oninput: (event) =>
+                                    filter(event.currentTarget.value),
+                            }),
+                            createLanguageSelect(),
+                        ),
+                    ),
+                    manifest.branches.length
+                        ? cards
+                        : createElement("div", {
+                              class: "empty",
+                              text: t("noBranchesBuilt"),
+                          }),
+                    empty,
+                );
+            }
+
+            // Find the root element the app mounts into, or create a matching one when
+            // the page has not defined it yet.
+            function ensureRoot(selector) {
+                const trimmed = (selector || "#root").trim();
+                let root = document.querySelector(trimmed);
+                if (root) return root;
+
+                root = document.createElement("div");
+                if (trimmed.startsWith("#")) root.id = trimmed.slice(1);
+                else if (trimmed.startsWith("."))
+                    root.className = trimmed.slice(1);
+                else root.id = trimmed || "root";
+
+                document.body.append(root);
+                return root;
+            }
+
+            function renderToolbar(branch, mode, info) {
+                const pinnedMismatch =
+                    selectedSha && info.sha && selectedSha !== info.sha
+                        ? t("pinnedMismatch", {
+                              pinned: shortenSha(selectedSha),
+                              actual: shortenSha(info.sha),
+                          })
+                        : "";
+
+                document.body.append(
+                    createElement(
+                        "div",
+                        { class: "menv-toolbar" },
+                        createElement("span", {
+                            text: branch.alias || branch.name,
+                        }),
+                        createElement("span", { class: "dim", text: "·" }),
+                        createElement("span", { text: mode }),
+                        createElement("span", {
+                            class: "mono",
+                            text: shortenSha(info.sha),
+                        }),
+                        pinnedMismatch
+                            ? createElement("span", {
+                                  class: "dim",
+                                  text: pinnedMismatch,
+                              })
+                            : null,
+                        createLanguageSelect(),
+                        createElement("button", {
+                            class: "ghost-btn",
+                            text: t("switchBranch"),
+                            onclick: () => {
+                                location.href = createChooserUrl().href;
+                            },
+                        }),
+                    ),
+                );
+            }
+
+            function renderLoadError(message) {
+                document.body.append(
+                    createElement(
+                        "div",
+                        { class: "overlay" },
+                        createElement(
+                            "div",
+                            { class: "dialog" },
+                            createElement("h2", { text: t("loadErrorTitle") }),
+                            createElement("p", {
+                                class: "error-text",
+                                text: message,
+                            }),
+                            createElement("button", {
+                                class: "open-btn",
+                                text: t("backToChooser"),
+                                onclick: () => {
+                                    location.href = createChooserUrl().href;
+                                },
+                            }),
+                        ),
+                    ),
+                );
+            }
+
+            // Load the selected artifact. Module builds are dynamically imported into
+            // the root element; the ?v=<sha> query busts the browser module cache when
+            // a branch is rebuilt. Builds that only emit HTML are loaded in an iframe.
+            // Branch switches always navigate (full reload) because an imported ES
+            // module and its injected CSS cannot be unloaded cleanly.
+            function mountApp(manifest, branch, mode, info) {
+                ensureRoot(manifest.rootSelector);
+                screen.remove();
+                renderToolbar(branch, mode, info);
+
+                if (info.kind === "iframe") {
+                    document.body.append(
+                        createElement("iframe", {
+                            class: "menv-frame",
+                            src: `./${info.entry}`,
+                        }),
+                    );
+                    return;
+                }
+
+                const version = encodeURIComponent(info.sha || "dev");
+                import(`./${info.entry}?v=${version}`).catch((error) => {
+                    renderLoadError(
+                        t("importError", {
+                            entry: info.entry,
+                            error: error?.message ?? error,
+                        }),
+                    );
+                });
+            }
+
+            function loadSelectedBuild(manifest) {
+                const branch = manifest.branches.find(
+                    (item) => item.id === selectedBranch,
+                );
+                const info = branch?.modes?.[selectedMode];
+
+                if (!branch || !info) {
+                    renderLoadError(
+                        t("branchNotFound", {
+                            branch: selectedBranch,
+                            mode: selectedMode,
+                        }),
+                    );
+                    return;
+                }
+
+                if (info.status !== "ok") {
+                    const suffix = info.error ? `: ${info.error}` : "";
+                    renderLoadError(
+                        t("modeStatusError", {
+                            name: branch.alias || branch.name,
+                            mode: selectedMode,
+                            status: statusLabel(info.status),
+                            suffix,
+                        }),
+                    );
+                    return;
+                }
+
+                mountApp(manifest, branch, selectedMode, info);
+            }
+
+            // Without a branch parameter the page shows the chooser; with one it loads
+            // that branch build directly (the chooser is skipped after a reload).
+            async function startBootScreen() {
+                let manifest;
+                try {
+                    const response = await fetch("./manifest.json", {
+                        cache: "no-store",
+                    });
+                    if (!response.ok)
+                        throw new Error(`HTTP ${response.status}`);
+                    manifest = await response.json();
+                } catch (error) {
+                    renderLoadError(
+                        t("manifestLoadError", {
+                            error: error?.message ?? error,
+                        }),
+                    );
+                    return;
+                }
+
+                if (selectedBranch) loadSelectedBuild(manifest);
+                else renderChooser(manifest);
+            }
+
+            startBootScreen();
+        </script>
+    </body>
 </html>

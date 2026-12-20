@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod dispatcher;
+pub mod ui;
 
 use clap::Parser;
 

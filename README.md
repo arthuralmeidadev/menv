@@ -123,7 +123,9 @@ All relative paths passed to `--input-dir`, `--output-dir`, and `--config` behav
 menv build [--config <PATH>] [--input-dir <DIR>] [--output-dir <DIR>]
 ```
 
-Builds every configured branch in both modes with a progress bar, completion percentage, per-mode timings, and a final summary, writes `manifest.json` and the boot screen into the output directory, and exits `1` if any mode failed. Conflicts are not failures.
+Builds every configured branch in both modes with `indicatif` progress bars, completion percentage, per-mode timings, and a final summary, writes `manifest.json` and the boot screen into the output directory, and exits `1` if any mode failed. Conflicts are not failures.
+
+Interactive terminals get live progress bars and spinners; when stdout/stderr are redirected (CI, tests, pipes) or `TERM=dumb`, `menv` falls back to plain line output so logs remain readable and stable.
 
 Before creating the output directory, `menv` refuses unsafe targets such as the repository root itself, a parent directory containing the repository, or another git repository. It also prunes stale branch/mode directories left in the output from earlier configurations.
 
@@ -516,6 +518,7 @@ If neither the configured entry nor `index.html` exists, the mode is marked `fai
 - **Failed modes exit 1** even though the manifest is still written and other branches are built. Conflicts and missing configured branches do not cause a nonzero exit.
 - **Clean removes cached dependency installs** along with worktrees; the next build reinstalls dependencies.
 - **`serve` is a development server** with no auth/TLS and only `GET`/`HEAD` support. Do not expose it publicly.
+- **Trust boundary:** `menv build` executes `build_script`/`install_script` and package-manager scripts from the checked-out branch with your user privileges, full environment, and network access. It is not a sandbox; only build repositories and branches you trust. See [CODE_ANALYSIS.md](CODE_ANALYSIS.md) for known issues and a hardening roadmap.
 - **Sanitized branch id collisions are rejected:** configured branch names must sanitize to unique output ids, so `feature__a` and `feature/a` cannot both be configured.
 - **No historical artifact retention:** mode output directories are replaced on rebuild and branch/mode directories missing from the latest manifest are pruned.
 
@@ -546,6 +549,6 @@ cargo check
 cargo build --release
 ```
 
-The release binary is `target/release/menv` (`menv.exe` on Windows). The boot screen HTML is embedded into the binary at compile time from `src/dispatcher/build/shell.html`, so no asset files are needed at runtime. `menv serve` uses `tiny_http` for HTTP handling and `mime_guess` for content types.
+The release binary is `target/release/menv` (`menv.exe` on Windows). The boot screen HTML is embedded into the binary at compile time from `src/dispatcher/build/shell.html`, so no asset files are needed at runtime. `menv build`, `serve`, and `clean` use `indicatif` for interactive progress (via `src/ui.rs`); `menv serve` uses `tiny_http` for HTTP handling and `mime_guess` for content types. See [CODE_ANALYSIS.md](CODE_ANALYSIS.md) for the current code analysis and issues planned for a later version.
 
 Version 1.0.0 (2026) · Arthur Almeida (`rthi_dev`).

@@ -9,6 +9,7 @@ use std::{path::Path, process::exit};
 use crate::{
     cli::CleanArgs,
     dispatcher::build::{git, util},
+    ui::Ui,
 };
 
 pub fn clean(args: CleanArgs) {
@@ -56,9 +57,18 @@ fn run_clean(args: CleanArgs) -> Result<(), String> {
         return Ok(());
     }
 
+    let ui = Ui::spinner();
+
     if output_exists {
+        ui.set_message(format!(
+            "Removing output directory '{}'...",
+            output_dir.display()
+        ));
         util::remove_directory_if_exists(&output_dir)?;
-        println!("Removed output directory '{}'.", output_dir.display());
+        ui.println(format!(
+            "Removed output directory '{}'.",
+            output_dir.display()
+        ));
     }
 
     if cache_exists {
@@ -66,13 +76,29 @@ fn run_clean(args: CleanArgs) -> Result<(), String> {
 
         // Unregister worktrees before deleting their directories so git does
         // not keep stale entries in `git worktree list`.
+        ui.set_message(format!(
+            "Unregistering git worktrees under '{}'...",
+            worktrees_dir.display()
+        ));
         if let Err(error) = git::remove_worktrees_under(&repo_dir, &worktrees_dir) {
-            eprintln!("Warning: could not unregister git worktrees: {error}");
+            ui.eprintln(format!(
+                "Warning: could not unregister git worktrees: {error}"
+            ));
         }
 
+        ui.set_message(format!(
+            "Removing cache directory '{}'...",
+            cache_dir.display()
+        ));
         util::remove_directory_if_exists(&cache_dir)?;
-        println!("Removed cache directory '{}'.", cache_dir.display());
+        ui.println(format!(
+            "Removed cache directory '{}'.",
+            cache_dir.display()
+        ));
     }
+
+    ui.finish_and_clear();
+    drop(ui);
 
     println!("Clean complete.");
     Ok(())

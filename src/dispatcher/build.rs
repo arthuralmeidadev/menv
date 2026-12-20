@@ -35,6 +35,7 @@ use crate::{
             ArtifactFile, BuildMeta, EntryKind, Manifest, ManifestBranch, ManifestMode, ModeStatus,
         },
     },
+    ui::Ui,
 };
 
 const ISOLATED_MODE: &str = "isolated";
@@ -54,6 +55,15 @@ struct BuildContext<'a> {
     config: &'a Config,
     base_branch: &'a str,
     env_mode: &'a str,
+    ui: &'a Ui,
+}
+
+impl BuildContext<'_> {
+    /// Keep the live progress bar message in sync with the current phase.
+    fn set_phase(&self, branch: &str, sha: &str, mode: &str, phase: &str) {
+        self.ui
+            .set_message(format!("{branch} @ {} · {mode}: {phase}", shorten_sha(sha)));
+    }
 }
 
 pub fn build(args: BuildArgs) {
@@ -148,7 +158,8 @@ pub fn run_build(args: BuildArgs) -> Result<(), String> {
 
     let mut manifest_branches = Vec::new();
     let mut any_build_failed = false;
-    let mut progress = BuildProgress::new(total_tasks);
+    let ui = Ui::progress(total_tasks as u64);
+    let mut progress = BuildProgress::new(&ui, total_tasks);
 
     {
         let ctx = BuildContext {
@@ -158,6 +169,7 @@ pub fn run_build(args: BuildArgs) -> Result<(), String> {
             config: &config,
             base_branch: &base_branch,
             env_mode: &env_mode,
+            ui: &ui,
         };
 
         for (branch, branch_commit) in &planned_branches {
@@ -195,6 +207,8 @@ pub fn run_build(args: BuildArgs) -> Result<(), String> {
         }
     }
 
+    ui.finish_and_clear();
+
     let manifest = Manifest {
         generated_at: util::get_unix_timestamp(),
         base_branch: Some(base_branch),
@@ -215,13 +229,9 @@ pub fn run_build(args: BuildArgs) -> Result<(), String> {
     let elapsed = build_started.elapsed();
     println!();
     println!(
-        "  Progress    [{}] 100% in {:.1}s",
-        "█".repeat(20),
+        "  Summary     {ok_count} ok, {conflict_count} conflict, {failed_count} failed across {} branch(es) in {:.1}s",
+        manifest.branches.len(),
         elapsed.as_secs_f64()
-    );
-    println!(
-        "  Summary     {ok_count} ok, {conflict_count} conflict, {failed_count} failed across {} branch(es)",
-        manifest.branches.len()
     );
     println!(
         "  Manifest    {}",
@@ -288,47 +298,49 @@ fn print_build_header(header: &BuildHeader<'_>) {
     println!();
 }
 
-struct BuildProgress {
+struct BuildProgress<'a> {
+    ui: &'a Ui,
     total: usize,
     completed: usize,
 }
 
-impl BuildProgress {
-    fn new(total: usize) -> Self {
+impl<'a> BuildProgress<'a> {
+    fn new(ui: &'a Ui, total: usize) -> Self {
         Self {
+            ui,
             total,
             completed: 0,
         }
     }
 
     fn begin(&self, branch: &str, sha: &str, mode: &str) -> Instant {
-        let step = self.completed + 1;
-        let percent = step
-            .saturating_mul(100)
-            .checked_div(self.total)
-            .unwrap_or(100);
-        let width = 20;
-        let filled = (percent * width / 100).min(width);
-        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(width - filled));
-        println!(
-            "[{step}/{}] {percent:>3}% [{bar}] {branch} @ {} · {mode}",
-            self.total,
-            shorten_sha(sha)
-        );
+        let message = format!("{branch} @ {} · {mode}", shorten_sha(sha));
+        if self.ui.is_interactive() {
+            self.ui.set_message(message);
+        } else {
+            let step = self.completed + 1;
+            let percent = step
+                .saturating_mul(100)
+                .checked_div(self.total)
+                .unwrap_or(100);
+            self.ui
+                .println(format!("[{step}/{}] {percent:>3}% {message}", self.total));
+        }
         Instant::now()
     }
 
     fn finish(&mut self, mode: &str, meta: &BuildMeta, elapsed: Duration) {
         self.completed += 1;
+        self.ui.inc(1);
         let status = match meta.status {
             ModeStatus::Ok => "ok",
             ModeStatus::Conflict => "conflict",
             ModeStatus::Failed => "failed",
         };
-        println!(
+        self.ui.println(format!(
             "  [{mode}] finished in {:.1}s ({status})",
             elapsed.as_secs_f64()
-        );
+        ));
     }
 }
 
@@ -429,7 +441,7 @@ fn build_mode(
     ) {
         Ok(meta) => meta,
         Err(error) => {
-            eprintln!("  [{mode}] failed: {error}");
+            ctx.ui.eprintln(format!("  [{mode}] failed: {error}"));
             record_failed_mode(ctx, branch, mode, target_commit, base_commit, error)
         }
     }
@@ -447,10 +459,11 @@ fn attempt_mode_build(
     mode_output_dir: &Path,
 ) -> Result<BuildMeta, String> {
     let worktree = ctx.worktrees_dir.join(format!("{branch_id}-{mode}"));
-    println!(
+    ctx.set_phase(&branch.name, target_commit, mode, "preparing worktree");
+    ctx.ui.println(format!(
         "  [{mode}] preparing worktree at {}",
         shorten_sha(target_commit)
-    );
+    ));
     git::ensure_worktree(ctx.repo_dir, &worktree, target_commit)?;
 
     let deps_hash = util::hash_dependencies(&worktree);
@@ -483,7 +496,8 @@ fn attempt_mode_build(
             && artifacts_still_valid;
 
         if is_up_to_date {
-            println!("  [{mode}] up to date");
+            ctx.set_phase(&branch.name, target_commit, mode, "up to date");
+            ctx.ui.println(format!("  [{mode}] up to date"));
             return Ok(existing_meta);
         }
     }
@@ -493,8 +507,12 @@ fn attempt_mode_build(
     let installed_deps_hash = fs::read_to_string(&deps_marker_path).ok();
     if installed_deps_hash.as_deref().map(str::trim) != Some(install_marker.as_str()) {
         if let Some(script) = &install_script {
-            println!("  [{mode}] installing dependencies: {script}");
-            let status = util::run_shell_inherited(script, &worktree, &[])?;
+            ctx.set_phase(&branch.name, target_commit, mode, "installing dependencies");
+            ctx.ui
+                .println(format!("  [{mode}] installing dependencies: {script}"));
+            let status = ctx
+                .ui
+                .suspend(|| util::run_shell_inherited(script, &worktree, &[]))?;
             if !status.success() {
                 return Err(format!("install script failed ({status})"));
             }
@@ -503,7 +521,8 @@ fn attempt_mode_build(
         fs::write(&deps_marker_path, &install_marker)
             .map_err(|err| format!("failed to write '{}': {err}", deps_marker_path.display()))?;
     } else {
-        println!("  [{mode}] dependencies up to date");
+        ctx.ui
+            .println(format!("  [{mode}] dependencies up to date"));
     }
 
     // Remove any build output left in the worktree by a previous run so stale
@@ -520,14 +539,18 @@ fn attempt_mode_build(
     let build_script =
         render_build_script(configured_script, ctx.env_mode, &branch.name, target_commit);
 
-    println!("  [{mode}] building: {build_script}");
+    ctx.set_phase(&branch.name, target_commit, mode, "building");
+    ctx.ui
+        .println(format!("  [{mode}] building: {build_script}"));
     let envs = [
         ("MENV_BRANCH", branch.name.as_str()),
         ("MENV_MODE", mode),
         ("MENV_SHA", target_commit),
         ("MENV_ENV_MODE", ctx.env_mode),
     ];
-    let status = util::run_shell_inherited(&build_script, &worktree, &envs)?;
+    let status = ctx
+        .ui
+        .suspend(|| util::run_shell_inherited(&build_script, &worktree, &envs))?;
     if !status.success() {
         return Err(format!("build script failed ({status})"));
     }
@@ -545,13 +568,14 @@ fn attempt_mode_build(
     util::copy_directory_recursive(&worktree_dist_dir, mode_output_dir)?;
 
     let configured_entry = ctx.config.entry.as_deref().unwrap_or(DEFAULT_ENTRY);
-    let (kind, entry) = detect_entry(mode_output_dir, configured_entry)?;
+    let (kind, entry) = detect_entry(ctx.ui, mode_output_dir, configured_entry)?;
+    ctx.set_phase(&branch.name, target_commit, mode, "collecting artifacts");
     let artifacts = collect_artifacts(mode_output_dir, Path::new(""))?;
-    println!(
+    ctx.ui.println(format!(
         "  [{mode}] collected {} artifact(s) ({})",
         artifacts.len(),
         entry
-    );
+    ));
 
     let meta = BuildMeta {
         id: branch_id.to_owned(),
@@ -612,11 +636,11 @@ fn record_conflicting_mode(
     base_commit: &str,
     conflict_files: Vec<String>,
 ) -> BuildMeta {
-    println!(
+    ctx.ui.println(format!(
         "  [{}] conflict: {} file(s) do not merge cleanly",
         MERGED_MODE,
         conflict_files.len()
-    );
+    ));
 
     let meta = BuildMeta {
         id: util::sanitize_branch_name(&branch.name),
@@ -720,6 +744,7 @@ fn detect_install_script(worktree: &Path) -> Option<String> {
 /// bundler `index.html` exists, that file is used as an iframe entry and a
 /// warning is printed because the project likely needs a single-file build.
 fn detect_entry(
+    ui: &Ui,
     mode_output_dir: &Path,
     configured_entry: &str,
 ) -> Result<(EntryKind, String), String> {
@@ -736,10 +761,10 @@ fn detect_entry(
     }
 
     if mode_output_dir.join("index.html").is_file() {
-        eprintln!(
+        ui.eprintln(format!(
             "Warning: '{configured_entry}' was not found; falling back to index.html (iframe). \
              Set `entry` in menv.toml for single-file module builds."
-        );
+        ));
         return Ok((EntryKind::Iframe, "index.html".to_owned()));
     }
 
