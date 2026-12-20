@@ -19,6 +19,10 @@ pub fn clean(args: CleanArgs) {
 }
 
 fn run_clean(args: CleanArgs) -> Result<(), String> {
+    println!(
+        "menv {} - clean output and cache",
+        env!("CARGO_PKG_VERSION")
+    );
     let repo_dir = args.input_dir;
     git::verify_repository(&repo_dir)?;
 
@@ -48,6 +52,7 @@ fn run_clean(args: CleanArgs) -> Result<(), String> {
         if cache_exists {
             println!("Would remove cache directory '{}'.", cache_dir.display());
         }
+        println!("Dry run complete; nothing was removed.");
         return Ok(());
     }
 
@@ -69,6 +74,7 @@ fn run_clean(args: CleanArgs) -> Result<(), String> {
         println!("Removed cache directory '{}'.", cache_dir.display());
     }
 
+    println!("Clean complete.");
     Ok(())
 }
 

@@ -23,6 +23,7 @@ use std::{
     fs,
     path::{Component, Path},
     process::exit,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -62,13 +63,16 @@ pub fn build(args: BuildArgs) {
     }
 }
 
-fn run_build(args: BuildArgs) -> Result<(), String> {
+pub fn run_build(args: BuildArgs) -> Result<(), String> {
+    let build_started = Instant::now();
     let repo_dir = args.input_dir;
+    let config_path = args.config;
+    let output_arg = args.output_dir;
     git::verify_repository(&repo_dir)?;
 
-    let config = Config::read_from_path(&args.config)?;
+    let config = Config::read_from_path(&config_path)?;
     validate_branch_ids(&config)?;
-    let output_dir = util::resolve_against_repo(&repo_dir, &args.output_dir);
+    let output_dir = util::resolve_against_repo(&repo_dir, &output_arg);
     util::validate_output_directory(&repo_dir, &output_dir, "build into")?;
 
     fs::create_dir_all(&output_dir)
@@ -103,8 +107,48 @@ fn run_build(args: BuildArgs) -> Result<(), String> {
     fs::create_dir_all(&worktrees_dir)
         .map_err(|err| format!("failed to create '{}': {err}", worktrees_dir.display()))?;
 
+    // Resolve every configured branch up front so the progress bar knows the
+    // exact number of build tasks before the first mode starts.
+    let mut planned_branches = Vec::new();
+    for branch in &config.git_branches {
+        if !local_branches.iter().any(|name| name == &branch.name) {
+            eprintln!(
+                "Warning: configured branch '{}' was not found in git branches.",
+                branch.name
+            );
+            continue;
+        }
+
+        let branch_commit = match git::resolve_commit(&repo_dir, &branch.name) {
+            Ok(sha) => sha,
+            Err(error) => {
+                eprintln!(
+                    "Warning: could not resolve branch '{}': {error}",
+                    branch.name
+                );
+                continue;
+            }
+        };
+
+        planned_branches.push((branch, branch_commit));
+    }
+
+    let modes_per_branch = if base_commit.is_some() { 2 } else { 1 };
+    let total_tasks = planned_branches.len() * modes_per_branch;
+    print_build_header(&BuildHeader {
+        repo_dir: &repo_dir,
+        config_path: &config_path,
+        base_branch: &base_branch,
+        base_commit: base_commit.as_deref(),
+        configured_branches: planned_branches.len(),
+        total_tasks,
+        output_dir: &output_dir,
+        worktrees_dir: &worktrees_dir,
+    });
+
     let mut manifest_branches = Vec::new();
     let mut any_build_failed = false;
+    let mut progress = BuildProgress::new(total_tasks);
 
     {
         let ctx = BuildContext {
@@ -116,36 +160,15 @@ fn run_build(args: BuildArgs) -> Result<(), String> {
             env_mode: &env_mode,
         };
 
-        for branch in &config.git_branches {
-            if !local_branches.iter().any(|name| name == &branch.name) {
-                eprintln!(
-                    "Warning: configured branch '{}' was not found in git branches.",
-                    branch.name
-                );
-                continue;
-            }
-
-            let branch_commit = match git::resolve_commit(&repo_dir, &branch.name) {
-                Ok(sha) => sha,
-                Err(error) => {
-                    eprintln!(
-                        "Warning: could not resolve branch '{}': {error}",
-                        branch.name
-                    );
-                    continue;
-                }
-            };
-
-            println!(
-                "Building '{}' ({})",
-                branch.name,
-                shorten_sha(&branch_commit)
-            );
-
+        for (branch, branch_commit) in &planned_branches {
+            let branch = *branch;
+            let branch_commit = branch_commit.as_str();
             let branch_id = util::sanitize_branch_name(&branch.name);
             let mut modes = BTreeMap::new();
 
-            let isolated_meta = build_mode(&ctx, branch, ISOLATED_MODE, &branch_commit, None);
+            let isolated_started = progress.begin(&branch.name, branch_commit, ISOLATED_MODE);
+            let isolated_meta = build_mode(&ctx, branch, ISOLATED_MODE, branch_commit, None);
+            progress.finish(ISOLATED_MODE, &isolated_meta, isolated_started.elapsed());
             any_build_failed |= isolated_meta.status == ModeStatus::Failed;
             modes.insert(
                 isolated_meta.mode.clone(),
@@ -153,7 +176,9 @@ fn run_build(args: BuildArgs) -> Result<(), String> {
             );
 
             if let Some(base_commit) = base_commit.as_deref() {
-                let merged_meta = build_merged_mode(&ctx, branch, &branch_commit, base_commit);
+                let merged_started = progress.begin(&branch.name, branch_commit, MERGED_MODE);
+                let merged_meta = build_merged_mode(&ctx, branch, branch_commit, base_commit);
+                progress.finish(MERGED_MODE, &merged_meta, merged_started.elapsed());
                 any_build_failed |= merged_meta.status == ModeStatus::Failed;
                 modes.insert(
                     merged_meta.mode.clone(),
@@ -186,17 +211,143 @@ fn run_build(args: BuildArgs) -> Result<(), String> {
     manifest::write_json_file(&output_dir.join("manifest.json"), &manifest)?;
     shell::write_boot_screen(&output_dir)?;
 
+    let (ok_count, conflict_count, failed_count) = count_mode_statuses(&manifest);
+    let elapsed = build_started.elapsed();
+    println!();
     println!(
-        "Wrote {} branch build(s) to '{}'.",
-        manifest.branches.len(),
-        output_dir.display()
+        "  Progress    [{}] 100% in {:.1}s",
+        "█".repeat(20),
+        elapsed.as_secs_f64()
     );
+    println!(
+        "  Summary     {ok_count} ok, {conflict_count} conflict, {failed_count} failed across {} branch(es)",
+        manifest.branches.len()
+    );
+    println!(
+        "  Manifest    {}",
+        output_dir.join("manifest.json").display()
+    );
+    println!("  Boot screen {}", output_dir.join("index.html").display());
 
     if any_build_failed {
         return Err("one or more branch builds failed".to_owned());
     }
 
+    println!(
+        "  Preview     menv serve --input-dir \"{}\" --output-dir \"{}\"",
+        repo_dir.display(),
+        output_arg.display()
+    );
+
     Ok(())
+}
+
+struct BuildHeader<'a> {
+    repo_dir: &'a Path,
+    config_path: &'a Path,
+    base_branch: &'a str,
+    base_commit: Option<&'a str>,
+    configured_branches: usize,
+    total_tasks: usize,
+    output_dir: &'a Path,
+    worktrees_dir: &'a Path,
+}
+
+fn print_build_header(header: &BuildHeader<'_>) {
+    println!(
+        "menv {} - multi-branch preview builder",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!();
+    println!("  Repository  {}", header.repo_dir.display());
+    println!("  Config      {}", header.config_path.display());
+    match header.base_commit {
+        Some(sha) => println!(
+            "  Base        {} @ {}",
+            header.base_branch,
+            shorten_sha(sha)
+        ),
+        None => println!(
+            "  Base        {} (not found; merged mode disabled)",
+            header.base_branch
+        ),
+    }
+    println!(
+        "  Branches    {} branch(es), {} build task(s)",
+        header.configured_branches, header.total_tasks
+    );
+    println!("  Output      {}", header.output_dir.display());
+    println!(
+        "  Cache       {}",
+        header
+            .worktrees_dir
+            .parent()
+            .unwrap_or(header.worktrees_dir)
+            .display()
+    );
+    println!();
+}
+
+struct BuildProgress {
+    total: usize,
+    completed: usize,
+}
+
+impl BuildProgress {
+    fn new(total: usize) -> Self {
+        Self {
+            total,
+            completed: 0,
+        }
+    }
+
+    fn begin(&self, branch: &str, sha: &str, mode: &str) -> Instant {
+        let step = self.completed + 1;
+        let percent = step
+            .saturating_mul(100)
+            .checked_div(self.total)
+            .unwrap_or(100);
+        let width = 20;
+        let filled = (percent * width / 100).min(width);
+        let bar = format!("{}{}", "█".repeat(filled), "░".repeat(width - filled));
+        println!(
+            "[{step}/{}] {percent:>3}% [{bar}] {branch} @ {} · {mode}",
+            self.total,
+            shorten_sha(sha)
+        );
+        Instant::now()
+    }
+
+    fn finish(&mut self, mode: &str, meta: &BuildMeta, elapsed: Duration) {
+        self.completed += 1;
+        let status = match meta.status {
+            ModeStatus::Ok => "ok",
+            ModeStatus::Conflict => "conflict",
+            ModeStatus::Failed => "failed",
+        };
+        println!(
+            "  [{mode}] finished in {:.1}s ({status})",
+            elapsed.as_secs_f64()
+        );
+    }
+}
+
+fn count_mode_statuses(manifest: &Manifest) -> (usize, usize, usize) {
+    let mut ok = 0;
+    let mut conflict = 0;
+    let mut failed = 0;
+
+    for branch in &manifest.branches {
+        for mode in branch.modes.values() {
+            match mode.status {
+                ModeStatus::Ok => ok += 1,
+                ModeStatus::Conflict => conflict += 1,
+                ModeStatus::Failed => failed += 1,
+            }
+        }
+    }
+
+    (ok, conflict, failed)
 }
 
 /// Build the merged variant of a branch: the branch merged onto the base branch.
@@ -296,6 +447,10 @@ fn attempt_mode_build(
     mode_output_dir: &Path,
 ) -> Result<BuildMeta, String> {
     let worktree = ctx.worktrees_dir.join(format!("{branch_id}-{mode}"));
+    println!(
+        "  [{mode}] preparing worktree at {}",
+        shorten_sha(target_commit)
+    );
     git::ensure_worktree(ctx.repo_dir, &worktree, target_commit)?;
 
     let deps_hash = util::hash_dependencies(&worktree);
@@ -347,6 +502,8 @@ fn attempt_mode_build(
 
         fs::write(&deps_marker_path, &install_marker)
             .map_err(|err| format!("failed to write '{}': {err}", deps_marker_path.display()))?;
+    } else {
+        println!("  [{mode}] dependencies up to date");
     }
 
     // Remove any build output left in the worktree by a previous run so stale
@@ -390,6 +547,11 @@ fn attempt_mode_build(
     let configured_entry = ctx.config.entry.as_deref().unwrap_or(DEFAULT_ENTRY);
     let (kind, entry) = detect_entry(mode_output_dir, configured_entry)?;
     let artifacts = collect_artifacts(mode_output_dir, Path::new(""))?;
+    println!(
+        "  [{mode}] collected {} artifact(s) ({})",
+        artifacts.len(),
+        entry
+    );
 
     let meta = BuildMeta {
         id: branch_id.to_owned(),

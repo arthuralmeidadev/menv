@@ -14,7 +14,10 @@ use std::{
 
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::{cli::ServeArgs, dispatcher::build::util};
+use crate::{
+    cli::{BuildArgs, ServeArgs},
+    dispatcher::{build, build::util},
+};
 
 pub fn serve(args: ServeArgs) {
     if let Err(error) = run_server(args) {
@@ -25,6 +28,34 @@ pub fn serve(args: ServeArgs) {
 
 fn run_server(args: ServeArgs) -> Result<(), String> {
     let output_dir = util::resolve_against_repo(&args.input_dir, &args.output_dir);
+
+    if !output_dir.join("manifest.json").is_file() {
+        println!(
+            "menv {} - serve previews over HTTP",
+            env!("CARGO_PKG_VERSION")
+        );
+        if output_dir.exists() {
+            println!(
+                "No manifest.json found in '{}'; running build automatically...",
+                output_dir.display()
+            );
+        } else {
+            println!(
+                "Build output '{}' was not found; running build automatically...",
+                output_dir.display()
+            );
+        }
+        println!();
+
+        build::run_build(BuildArgs {
+            config: args.config.clone(),
+            input_dir: args.input_dir.clone(),
+            output_dir: args.output_dir.clone(),
+        })
+        .map_err(|error| format!("automatic build failed: {error}"))?;
+        println!();
+    }
+
     if !output_dir.is_dir() {
         return Err(format!(
             "build output '{}' was not found; run `menv build` first",
@@ -52,9 +83,16 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
     let url = browser_url(&args.host, port);
 
     println!("Serving '{}' at {url}", output_dir.display());
+    if args.auto_open {
+        println!("Opening {url} in your default browser...");
+    } else {
+        println!(
+            "Open {url} in your browser (automatic browser launch is disabled by default; pass --auto-open to open it)."
+        );
+    }
     println!("Press Ctrl+C to stop.");
 
-    if !args.no_open {
+    if args.auto_open {
         open_browser(&url);
     }
 

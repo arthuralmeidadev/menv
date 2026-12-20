@@ -1,5 +1,7 @@
 # menv — multiplex environment builder
 
+> Version **1.0.0** (2026)
+
 `menv` builds and previews several git branches side by side.
 
 For every configured branch it produces two browser-loadable variants:
@@ -13,14 +15,54 @@ Your real working tree, branches, and `dist/` are never modified. All builds hap
 
 ---
 
+## Installation
+
+`menv` is distributed as source and installed with Cargo. Requirements:
+
+- [Rust](https://rustup.rs/) stable (edition 2024 support)
+- Git (runtime: **2.38 or newer** for merged mode)
+
+Install from a clone:
+
+```sh
+git clone https://github.com/arthuralmeidadev/menv.git
+cd menv
+cargo install --path .
+```
+
+Or install directly from the repository:
+
+```sh
+cargo install --git https://github.com/arthuralmeidadev/menv
+```
+
+Cargo installs the binary into its bin directory, usually `~/.cargo/bin` (`%USERPROFILE%\.cargo\bin` on Windows). Make sure that directory is on your `PATH` (rustup adds it automatically). Then verify the installation:
+
+```sh
+menv --version
+# menv 1.0.0
+```
+
+For local development you can also run `cargo build --release` and use `target/release/menv` (`menv.exe` on Windows) directly.
+
+### Windows PowerShell PATH example
+
+If `menv` is not found after installing with Cargo, add Cargo's bin directory to the current session or permanently via the Windows environment variables UI:
+
+```powershell
+$env:Path += ";$env:USERPROFILE\.cargo\bin"
+menv --version
+```
+
+---
+
 ## Quick start
 
-Requirements:
+Requirements for a project you want to preview:
 
 - A git repository (normal checkout, linked worktree, or submodule) with the branches you want to build checked out locally.
 - Git **2.38 or newer** for merged mode (`git merge-tree --write-tree`).
 - A build command that produces the configured entry file inside `dist/` (default `dist/index.js`), plus any package manager your build uses (`npm`, `pnpm`, `yarn`, `bun`).
-- Rust toolchain only if you are building `menv` itself.
 
 Create `menv.toml` at the repository root:
 
@@ -44,7 +86,7 @@ menv build
 menv serve
 ```
 
-`menv serve` prints the URL (default `http://127.0.0.1:3000/`) and opens it in your default browser.
+`menv serve` prints the URL (default `http://127.0.0.1:3000/`). If no build output exists yet it runs `menv build` automatically. The browser is **not** opened automatically by default; open the printed URL yourself or pass `--auto-open` to launch your default browser.
 
 A minimal `build.mjs` that satisfies module mode:
 
@@ -67,6 +109,8 @@ writeFileSync(
 
 ## Commands
 
+All commands support `menv <command> --help` (and `menv help <command>`) with detailed descriptions, options, examples, and exit-code notes.
+
 All relative paths passed to `--input-dir`, `--output-dir`, and `--config` behave as follows:
 
 - `--input-dir` is the repository root (default `.`).
@@ -79,9 +123,11 @@ All relative paths passed to `--input-dir`, `--output-dir`, and `--config` behav
 menv build [--config <PATH>] [--input-dir <DIR>] [--output-dir <DIR>]
 ```
 
-Builds every configured branch in both modes, writes `manifest.json` and the boot screen into the output directory, and exits `1` if any mode failed. Conflicts are not failures.
+Builds every configured branch in both modes with a progress bar, completion percentage, per-mode timings, and a final summary, writes `manifest.json` and the boot screen into the output directory, and exits `1` if any mode failed. Conflicts are not failures.
 
 Before creating the output directory, `menv` refuses unsafe targets such as the repository root itself, a parent directory containing the repository, or another git repository. It also prunes stale branch/mode directories left in the output from earlier configurations.
+
+Use `menv build --help` for options and exit-code details.
 
 | Option | Short | Default | Meaning |
 | --- | --- | --- | --- |
@@ -92,27 +138,35 @@ Before creating the output directory, `menv` refuses unsafe targets such as the 
 ### `menv serve`
 
 ```text
-menv serve [--input-dir <DIR>] [--output-dir <DIR>] [--port <PORT>] [--host <HOST>] [--no-open]
+menv serve [--config <PATH>] [--input-dir <DIR>] [--output-dir <DIR>] [--port <PORT>] [--host <HOST>] [--auto-open]
 ```
 
-Serves the generated output directory over HTTP and opens it in the default browser. It does not build; run `menv build` first. Press `Ctrl+C` to stop.
+Serves the generated output directory over HTTP and prints the URL. Press `Ctrl+C` to stop.
+
+If the output directory has no `manifest.json` (for example before the first build or after `menv clean`), `menv serve` automatically runs `menv build` using the same `--config`, `--input-dir`, and `--output-dir` before starting the server.
+
+The browser is not opened automatically by default. Pass `--auto-open` to launch your default browser after the server starts.
 
 | Option | Short | Default | Meaning |
 | --- | --- | --- | --- |
+| `--config` | `-c` | `menv.toml` | Configuration used when an automatic build is needed |
 | `--input-dir` | `-i` | `.` | Repository containing the output |
 | `--output-dir` | `-o` | `menv_dist` | Output directory to serve |
-| `--port` | `-p` | `3000` | TCP port to listen on |
+| `--port` | `-p` | `3000` | TCP port to listen on (`0` picks a free port) |
 | `--host` | — | `127.0.0.1` | Bind address (`0.0.0.0` exposes to the network) |
-| `--no-open` | — | off | Do not launch a browser automatically |
+| `--auto-open` | — | off | Launch the default browser automatically after the server starts |
 
 Behavior:
 
+- Automatically builds when the output directory has no `manifest.json`.
 - Supports `GET` and `HEAD` only; other methods return `405` with `Allow: GET, HEAD`.
 - Serves `index.html` for directory paths.
 - Rejects path traversal and symlinks escaping the output directory (`404`).
 - Refuses dotfiles and hidden internal sidecars such as `.meta.json` (`404`).
 - Sends `Cache-Control: no-store` so rebuilding while the server runs shows fresh output.
 - Has no authentication or TLS. Keep `127.0.0.1` unless you intentionally want LAN access.
+
+Use `menv serve --help` for options and examples.
 
 ### `menv clean`
 
@@ -347,6 +401,7 @@ This file is local to your clone and applies across worktrees. Repeated builds d
 `menv build` writes a self-contained `index.html` next to `manifest.json`. The page:
 
 - Fetches `./manifest.json` with caching disabled.
+- Auto-detects the browser language and translates the interface. Supported languages: US English (default), German, Spanish, Brazilian Portuguese, Italian, French, Afrikaans, Russian, Mandarin Chinese, Cantonese, Japanese, Arabic, and Hindi. Arabic switches the page to right-to-left layout, and dates use the detected locale.
 - Without query parameters, shows the branch chooser with search/filter, status badges, commit SHAs, build times, errors, and conflict file lists.
 - With `?branch=<id>&mode=<isolated|merged>&sha=<sha>`, loads that build directly:
   - `kind: "module"`: ensures the configured root element exists, injects a floating toolbar, and runs `import("./<entry>?v=<sha>")`. The module is expected to mount itself into `root_selector`.
@@ -369,7 +424,7 @@ Example:
   "generatedAt": 1797772153,
   "baseBranch": "test",
   "baseSha": "0123456789abcdef0123456789abcdef01234567",
-  "menvVersion": "0.1.0",
+  "menvVersion": "1.0.0",
   "rootSelector": "#root",
   "branches": [
     {
@@ -478,7 +533,7 @@ Useful rules when driving `menv` non-interactively:
 4. **Do not assume merged mode exists.** Check for the `merged` key; it is omitted when the base branch is unavailable.
 5. **Do not edit `.git/info/exclude` manually for menv output.** Build handles it idempotently. `clean` intentionally leaves the line in place.
 6. **Prefer `menv clean --dry-run` before `menv clean`** when cleaning paths supplied by a user. `clean` refuses unsafe targets, but dry-run makes the intended deletions explicit.
-7. **`serve` blocks until terminated.** Run it in the background with `--no-open` and a fixed `--port`; it requires an existing build output directory containing `index.html` (or it warns and serves what exists).
+7. **`serve` blocks until terminated.** It automatically runs `build` when the output directory has no `manifest.json`, and browser launch is disabled by default (pass `--auto-open` to launch the browser). Run it in the background with a fixed `--port`; use `--config` if the automatic build should use a non-default config file.
 8. **Do not place user data in the cache directory or `menv_dist`.** Both are treated as regenerable.
 9. **Incremental behavior:** unchanged builds print `up to date` and do nothing. To force a rebuild, delete the output directory, run `menv clean`, or delete the affected mode's `.meta.json`.
 
@@ -492,3 +547,5 @@ cargo build --release
 ```
 
 The release binary is `target/release/menv` (`menv.exe` on Windows). The boot screen HTML is embedded into the binary at compile time from `src/dispatcher/build/shell.html`, so no asset files are needed at runtime. `menv serve` uses `tiny_http` for HTTP handling and `mime_guess` for content types.
+
+Version 1.0.0 (2026) · Arthur Almeida (`rthi_dev`).
