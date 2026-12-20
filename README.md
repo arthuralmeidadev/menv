@@ -17,7 +17,7 @@ Your real working tree, branches, and `dist/` are never modified. All builds hap
 
 Requirements:
 
-- A git repository with the branches you want to build checked out locally.
+- A git repository (normal checkout, linked worktree, or submodule) with the branches you want to build checked out locally.
 - Git **2.38 or newer** for merged mode (`git merge-tree --write-tree`).
 - A build command that produces the configured entry file inside `dist/` (default `dist/index.js`), plus any package manager your build uses (`npm`, `pnpm`, `yarn`, `bun`).
 - Rust toolchain only if you are building `menv` itself.
@@ -81,6 +81,8 @@ menv build [--config <PATH>] [--input-dir <DIR>] [--output-dir <DIR>]
 
 Builds every configured branch in both modes, writes `manifest.json` and the boot screen into the output directory, and exits `1` if any mode failed. Conflicts are not failures.
 
+Before creating the output directory, `menv` refuses unsafe targets such as the repository root itself, a parent directory containing the repository, or another git repository. It also prunes stale branch/mode directories left in the output from earlier configurations.
+
 | Option | Short | Default | Meaning |
 | --- | --- | --- | --- |
 | `--config` | `-c` | `menv.toml` | TOML configuration file |
@@ -108,6 +110,7 @@ Behavior:
 - Supports `GET` and `HEAD` only; other methods return `405` with `Allow: GET, HEAD`.
 - Serves `index.html` for directory paths.
 - Rejects path traversal and symlinks escaping the output directory (`404`).
+- Refuses dotfiles and hidden internal sidecars such as `.meta.json` (`404`).
 - Sends `Cache-Control: no-store` so rebuilding while the server runs shows fresh output.
 - Has no authentication or TLS. Keep `127.0.0.1` unless you intentionally want LAN access.
 
@@ -127,6 +130,7 @@ Before deleting the cache, registered git worktrees under it are removed with `g
 Safety:
 
 - Refuses to delete the repository root, any parent directory containing it, or a directory that looks like another git repository.
+- Works from normal checkouts, linked worktrees, and submodules (detected with `git rev-parse --absolute-git-dir`).
 - Only removes cache paths matching menv's own `<cache-base>/menv/<repo-hash>` layout.
 - `--dry-run` prints what would be removed without deleting anything.
 - Does not modify branches, commits, or the tracked working tree. The generated line in `.git/info/exclude` is left in place (harmless).
@@ -135,7 +139,7 @@ Safety:
 
 ## Configuration
 
-`menv.toml` has top-level build settings and a list of `[[git_branches]]`.
+`menv.toml` has top-level build settings and a list of `[[git_branches]]`. Unknown top-level or branch keys are rejected with a parse error instead of being silently ignored.
 
 ### Top-level keys
 
@@ -213,7 +217,7 @@ If `install_script` is set, it is always used as written. Otherwise `menv` picks
 | `package.json` only | `npm install` |
 | No `package.json` | skipped |
 
-Installation is cached in the worktree via a `.menv-deps-hash` marker. The hash covers `package.json` and all supported lockfiles, so install is skipped when they are unchanged and re-run when they change.
+Installation is cached in the worktree via a `.menv-deps-hash` marker. Its value hashes `package.json`, all supported lockfiles, and the effective install command (`install_script` or the auto-detected script), so install is skipped when all of those are unchanged and re-run when any of them changes.
 
 ### Cache location
 
@@ -267,7 +271,7 @@ Merged mode merges the branch onto `base_branch` in memory:
 git merge-tree --write-tree --name-only <base_branch> <branch>
 ```
 
-- **Exit 0 (clean merge):** the resulting tree is turned into a synthetic commit with `git commit-tree`, with parents `[base_commit, branch_commit]` and pinned identity (`menv <menv@local>`). The commit uses the base branch commit's date as both author and committer date, which makes the generated merge commit SHA deterministic. That lets unchanged merged builds be skipped incrementally.
+- **Exit 0 (clean merge):** the resulting tree is turned into a synthetic commit with `git commit-tree`, with parents `[base_commit, branch_commit]` and pinned identity (`menv <menv@local>`) for all author/committer name, email, and date fields. Inherited `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables cannot override it, which keeps the generated merge commit SHA deterministic so unchanged merged builds can be skipped incrementally.
 - **Exit 1 (conflict):** the mode is recorded with status `conflict` and the list of conflicted files. No build is attempted for that mode, and the run still exits `0` unless something else failed.
 - **Missing base branch:** a warning is printed and merged mode is omitted for all branches.
 
@@ -292,7 +296,8 @@ Inside each mode worktree, `menv`:
 4. Renders placeholders and runs the build script with `MENV_*` variables.
 5. Requires `dist_dir` to exist afterwards.
 6. Replaces `menv_dist/branches/<id>/<mode>/` with a copy of `dist_dir`.
-7. Detects the entry file and writes `.meta.json`.
+7. Detects the entry file, records the entry and SHA-256 hashes of every copied artifact in `.meta.json`, and writes the manifest.
+8. Removes stale `branches/<id>` and mode directories that are not present in the new manifest.
 
 A failed build removes any previous artifacts for that mode and records `failed` metadata, so stale output cannot remain behind a failure. Other branches and modes continue building.
 
@@ -306,8 +311,9 @@ Before installing or building a mode, `menv` compares the existing `<mode>/.meta
 - `deps_hash` equals the current dependency hash
 - `build_hash` matches the effective build script, install script, `dist_dir`, `entry`, `env_mode`, and mode
 - the recorded entry file still exists in the output directory
+- every file listed in the `.meta.json` `artifacts` array still exists with its recorded SHA-256 hash
 
-If any check fails, the build runs and overwrites the mode output. Deleting `.meta.json` (or the whole output directory) forces a rebuild.
+If any check fails (including missing/legacy `.meta.json` without artifact hashes), the build runs and overwrites the mode output. Deleting `.meta.json`, a copied artifact, or the whole output directory forces a rebuild.
 
 ### 7. Output layout
 
@@ -325,7 +331,7 @@ menv_dist/
             └── .meta.json
 ```
 
-Branch identifiers replace `/` with `__` and any character outside `[A-Za-z0-9_-]` with `_`. For example, `feature/login` becomes `feature__login`. The original branch name is preserved in the manifest and git operations.
+Branch identifiers replace `/` with `__` and any character outside `[A-Za-z0-9_-]` with `_`. For example, `feature/login` becomes `feature__login`. The original branch name is preserved in the manifest and git operations. Configuration validation rejects duplicate branch names and any two branch names that would sanitize to the same id before writing output.
 
 ### 8. `.git/info/exclude`
 
@@ -409,7 +415,7 @@ Mode fields:
 
 `baseBranch` is always the configured base branch name. `baseSha` is `null` if the base branch was not found locally. The `merged` mode key is absent when merged mode is disabled.
 
-Each mode directory also contains `.meta.json` with additional cache fields (`depsHash`, `buildHash`, `branch`, `alias`, `id`, `mode`).
+Each mode directory also contains `.meta.json` with additional cache fields (`depsHash`, `buildHash`, `branch`, `alias`, `id`, `mode`, and `artifacts`).
 
 ---
 
@@ -455,8 +461,8 @@ If neither the configured entry nor `index.html` exists, the mode is marked `fai
 - **Failed modes exit 1** even though the manifest is still written and other branches are built. Conflicts and missing configured branches do not cause a nonzero exit.
 - **Clean removes cached dependency installs** along with worktrees; the next build reinstalls dependencies.
 - **`serve` is a development server** with no auth/TLS and only `GET`/`HEAD` support. Do not expose it publicly.
-- **Path rewrite:** branch names are sanitized for URLs and directories; a branch literally named `feature__a` and one named `feature/a` would collide in id space. Avoid that ambiguity.
-- **No historical artifact retention:** mode output directories are replaced on rebuild.
+- **Sanitized branch id collisions are rejected:** configured branch names must sanitize to unique output ids, so `feature__a` and `feature/a` cannot both be configured.
+- **No historical artifact retention:** mode output directories are replaced on rebuild and branch/mode directories missing from the latest manifest are pruned.
 
 ---
 
@@ -485,4 +491,4 @@ cargo check
 cargo build --release
 ```
 
-The release binary is `target/release/menv` (`menv.exe` on Windows). The boot screen HTML is embedded into the binary at compile time from `src/dispatcher/build/shell.html`, so no asset files are needed at runtime.
+The release binary is `target/release/menv` (`menv.exe` on Windows). The boot screen HTML is embedded into the binary at compile time from `src/dispatcher/build/shell.html`, so no asset files are needed at runtime. `menv serve` uses `tiny_http` for HTTP handling and `mime_guess` for content types.

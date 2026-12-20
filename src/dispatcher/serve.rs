@@ -7,17 +7,14 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Command, Stdio, exit},
     thread,
-    time::Duration,
 };
 
-use crate::{cli::ServeArgs, dispatcher::build::util};
+use tiny_http::{Header, Method, Request, Response, Server};
 
-const MAX_HEADER_BYTES: usize = 64 * 1024;
+use crate::{cli::ServeArgs, dispatcher::build::util};
 
 pub fn serve(args: ServeArgs) {
     if let Err(error) = run_server(args) {
@@ -45,10 +42,11 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
         );
     }
 
-    let listener = TcpListener::bind((args.host.as_str(), args.port))
+    let server = Server::http((args.host.as_str(), args.port))
         .map_err(|err| format!("failed to listen on {}:{}: {err}", args.host, args.port))?;
-    let port = listener
-        .local_addr()
+    let port = server
+        .server_addr()
+        .to_ip()
         .map(|address| address.port())
         .unwrap_or(args.port);
     let url = browser_url(&args.host, port);
@@ -60,101 +58,56 @@ fn run_server(args: ServeArgs) -> Result<(), String> {
         open_browser(&url);
     }
 
-    // Each connection gets its own thread so a slow browser connection cannot
-    // block module or asset requests. The server intentionally runs until the
+    // Handle requests on separate threads so a slow response cannot block
+    // other module or asset requests. The server intentionally runs until the
     // process is interrupted.
     thread::scope(|scope| {
-        for stream in listener.incoming() {
-            match stream {
-                Ok(stream) => {
-                    let root = &root;
-                    scope.spawn(move || {
-                        let _ = handle_connection(stream, root);
-                    });
+        for request in server.incoming_requests() {
+            let root = &root;
+            scope.spawn(move || {
+                if let Err(error) = handle_request(request, root) {
+                    eprintln!("Warning: failed to send response: {error}");
                 }
-                Err(error) => eprintln!("Warning: failed to accept connection: {error}"),
-            }
+            });
         }
     });
 
     Ok(())
 }
 
-fn handle_connection(mut stream: TcpStream, root: &Path) -> Result<(), String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-
-    let mut reader = BufReader::new(
-        stream
-            .try_clone()
-            .map_err(|err| format!("failed to clone connection: {err}"))?,
-    );
-
-    let mut request_line = String::new();
-    reader
-        .read_line(&mut request_line)
-        .map_err(|err| format!("failed to read request: {err}"))?;
-
-    if request_line.trim().is_empty() {
-        return Ok(());
+fn handle_request(request: Request, root: &Path) -> Result<(), String> {
+    if !matches!(request.method(), Method::Get | Method::Head) {
+        return request
+            .respond(text_response(
+                405,
+                "only GET and HEAD are supported",
+                &[("Allow", "GET, HEAD")],
+            ))
+            .map_err(|err| format!("failed to send response: {err}"));
     }
 
-    let mut header_bytes = request_line.len();
-    loop {
-        let mut header_line = String::new();
-        let read = reader
-            .read_line(&mut header_line)
-            .map_err(|err| format!("failed to read request headers: {err}"))?;
-
-        if read == 0 || header_line == "\r\n" || header_line == "\n" {
-            break;
-        }
-
-        header_bytes += read;
-        if header_bytes > MAX_HEADER_BYTES {
-            return write_text_response(
-                &mut stream,
-                "431 Request Header Fields Too Large",
-                "request headers are too large",
-                false,
-                &[],
-            );
-        }
-    }
-
-    let mut request_parts = request_line.split_whitespace();
-    let method = request_parts.next().unwrap_or_default();
-    let target = request_parts.next().unwrap_or_default();
-    let is_head = method == "HEAD";
-
-    if method != "GET" && method != "HEAD" {
-        return write_text_response(
-            &mut stream,
-            "405 Method Not Allowed",
-            "only GET and HEAD are supported",
-            is_head,
-            &[("Allow", "GET, HEAD")],
-        );
-    }
-
-    let url_path = target.split(['?', '#']).next().unwrap_or(target);
+    let url_path = request
+        .url()
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_owned();
 
     if !url_path.starts_with('/') {
-        return write_text_response(
-            &mut stream,
-            "400 Bad Request",
-            "invalid request target",
-            is_head,
-            &[],
-        );
+        return request
+            .respond(text_response(400, "invalid request target", &[]))
+            .map_err(|err| format!("failed to send response: {err}"));
     }
 
-    match resolve_requested_file(root, url_path) {
-        Ok(Some(file)) => serve_file(&mut stream, &file, is_head),
-        Ok(None) => {
-            write_text_response(&mut stream, "404 Not Found", "file not found", is_head, &[])
-        }
-        Err(message) => write_text_response(&mut stream, "400 Bad Request", message, is_head, &[]),
-    }
+    let response = match resolve_requested_file(root, &url_path) {
+        Ok(Some(file)) => file_response(&file),
+        Ok(None) => text_response(404, "file not found", &[]),
+        Err(message) => text_response(400, message, &[]),
+    };
+
+    request
+        .respond(response)
+        .map_err(|err| format!("failed to send response: {err}"))
 }
 
 /// Resolve a URL path to a file under `root`, refusing traversal and symlinks
@@ -170,10 +123,11 @@ fn resolve_requested_file(root: &Path, url_path: &str) -> Result<Option<PathBuf>
 
     let mut target = root.to_path_buf();
     for segment in decoded.split('/') {
-        if segment.is_empty() || segment == "." {
+        if segment.is_empty() {
             continue;
         }
-        if segment == ".." {
+        // Refuse `.`/`..` segments and hidden files such as `.meta.json`.
+        if segment.starts_with('.') {
             return Ok(None);
         }
         target.push(segment);
@@ -232,112 +186,63 @@ fn decode_hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
-fn serve_file(stream: &mut TcpStream, path: &Path, is_head: bool) -> Result<(), String> {
+fn file_response(path: &Path) -> Response<std::io::Cursor<Vec<u8>>> {
     match fs::read(path) {
-        Ok(body) => write_http_response(
-            stream,
-            "200 OK",
-            content_type_for(path),
-            &body,
-            is_head,
-            &[],
-        ),
-        Err(error) => write_text_response(
-            stream,
-            "500 Internal Server Error",
-            &format!("failed to read file: {error}"),
-            is_head,
-            &[],
-        ),
+        // Reading the file even for HEAD lets `tiny_http` compute the
+        // Content-Length header while suppressing the body itself.
+        Ok(body) => base_response(body)
+            .with_status_code(200)
+            .with_header(header("Content-Type", &content_type_for(path))),
+        Err(error) => text_response(500, &format!("failed to read file: {error}"), &[]),
     }
 }
 
-fn write_text_response(
-    stream: &mut TcpStream,
-    status: &str,
+fn text_response(
+    status: u16,
     message: &str,
-    is_head: bool,
     extra_headers: &[(&str, &str)],
-) -> Result<(), String> {
-    write_http_response(
-        stream,
-        status,
-        "text/plain; charset=utf-8",
-        message.as_bytes(),
-        is_head,
-        extra_headers,
-    )
-}
-
-fn write_http_response(
-    stream: &mut TcpStream,
-    status: &str,
-    content_type: &str,
-    body: &[u8],
-    is_head: bool,
-    extra_headers: &[(&str, &str)],
-) -> Result<(), String> {
-    let mut headers = format!(
-        "HTTP/1.1 {status}\r\n\
-         Content-Type: {content_type}\r\n\
-         Content-Length: {}\r\n\
-         Cache-Control: no-store\r\n\
-         X-Content-Type-Options: nosniff\r\n\
-         Connection: close\r\n",
-        body.len()
-    );
+) -> Response<std::io::Cursor<Vec<u8>>> {
+    let mut response = base_response(message.as_bytes().to_vec())
+        .with_status_code(status)
+        .with_header(header("Content-Type", "text/plain; charset=utf-8"));
 
     for (name, value) in extra_headers {
-        headers.push_str(name);
-        headers.push_str(": ");
-        headers.push_str(value);
-        headers.push_str("\r\n");
-    }
-    headers.push_str("\r\n");
-
-    stream
-        .write_all(headers.as_bytes())
-        .map_err(|err| format!("failed to write response headers: {err}"))?;
-
-    if !is_head {
-        stream
-            .write_all(body)
-            .map_err(|err| format!("failed to write response body: {err}"))?;
+        response = response.with_header(header(name, value));
     }
 
-    stream
-        .flush()
-        .map_err(|err| format!("failed to flush response: {err}"))
+    response
 }
 
-fn content_type_for(path: &Path) -> &'static str {
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+fn base_response(body: Vec<u8>) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_data(body)
+        .with_header(header("Cache-Control", "no-store"))
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+}
 
-    match extension.as_str() {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" | "map" => "application/json; charset=utf-8",
-        "xml" => "application/xml; charset=utf-8",
-        "txt" => "text/plain; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "ico" => "image/x-icon",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
-        "otf" => "font/otf",
-        "eot" => "application/vnd.ms-fontobject",
-        "wasm" => "application/wasm",
-        _ => "application/octet-stream",
+fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name.as_bytes(), value.as_bytes())
+        .expect("static response header must be valid ASCII")
+}
+
+fn content_type_for(path: &Path) -> String {
+    let guessed = mime_guess::from_path(path).first_or_octet_stream();
+    let essence = match guessed.essence_str() {
+        "application/javascript" | "application/x-javascript" => "text/javascript",
+        other => other,
+    };
+
+    match essence {
+        "text/html"
+        | "text/css"
+        | "text/plain"
+        | "text/javascript"
+        | "text/xml"
+        | "application/json"
+        | "application/xml"
+        | "application/xhtml+xml" => {
+            format!("{essence}; charset=utf-8")
+        }
+        other => other.to_owned(),
     }
 }
 

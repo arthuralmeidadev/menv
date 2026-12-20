@@ -132,6 +132,53 @@ pub fn hash_dependencies(worktree: &Path) -> String {
     encode_hex(&hasher.finalize())
 }
 
+/// Hash the effective install command together with the dependency files.
+///
+/// The marker written in the worktree uses this value instead of the raw
+/// dependency hash so changing `install_script` (or the auto-detected command)
+/// forces dependencies to be installed again.
+pub fn compute_install_marker(deps_hash: &str, install_script: Option<&str>) -> String {
+    compute_sha256_hex(&[
+        deps_hash.as_bytes(),
+        install_script.unwrap_or("<none>").as_bytes(),
+    ])
+}
+
+/// Refuse output locations that would write into or delete the repository
+/// itself, a parent containing it, or another git repository.
+pub fn validate_output_directory(
+    repo_dir: &Path,
+    output_dir: &Path,
+    action: &str,
+) -> Result<(), String> {
+    if !output_dir.exists() {
+        return Ok(());
+    }
+
+    let canonical_repo = fs::canonicalize(repo_dir)
+        .map_err(|err| format!("failed to resolve '{}': {err}", repo_dir.display()))?;
+    let canonical_output = fs::canonicalize(output_dir)
+        .map_err(|err| format!("failed to resolve '{}': {err}", output_dir.display()))?;
+
+    // This catches the repository root itself and any parent directory (such as
+    // `..` or a filesystem root) that contains the repository.
+    if canonical_output == canonical_repo || canonical_repo.starts_with(&canonical_output) {
+        return Err(format!(
+            "refusing to {action} '{}' because it is or contains the repository",
+            output_dir.display()
+        ));
+    }
+
+    if canonical_output.join(".git").exists() {
+        return Err(format!(
+            "refusing to {action} '{}' because it looks like a git repository",
+            output_dir.display()
+        ));
+    }
+
+    Ok(())
+}
+
 /// Resolve a CLI path against the repository directory unless it is absolute.
 pub fn resolve_against_repo(repo_dir: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {

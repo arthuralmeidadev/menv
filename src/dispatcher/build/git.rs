@@ -58,6 +58,28 @@ pub fn list_branches(repo: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Verify that `repo` is a git worktree root, including linked worktrees and
+/// submodules where `.git` is a pointer file rather than a directory.
+pub fn verify_repository(repo: &Path) -> Result<(), String> {
+    let error = || {
+        format!(
+            "no git directory was found at '{}'",
+            repo.join(".git").display()
+        )
+    };
+
+    if !repo.join(".git").exists() {
+        return Err(error());
+    }
+
+    let output = run_git(repo, &["rev-parse", "--absolute-git-dir"])?;
+    if !output.status.success() || output.stdout.trim().is_empty() {
+        return Err(error());
+    }
+
+    Ok(())
+}
+
 /// Resolve a branch, tag or revision to a commit SHA.
 pub fn resolve_commit(repo: &Path, rev: &str) -> Result<String, String> {
     // `^{commit}` peels annotated tags to their commit; `--end-of-options`
@@ -200,7 +222,14 @@ pub fn create_commit_from_tree(
     cmd.arg("-m")
         .arg(message)
         .env("GIT_AUTHOR_DATE", date)
-        .env("GIT_COMMITTER_DATE", date);
+        .env("GIT_COMMITTER_DATE", date)
+        // Inherited identity variables outrank `-c user.name`/`user.email`.
+        // Pin every identity field explicitly so the synthetic commit SHA is
+        // reproducible regardless of the caller's git environment.
+        .env("GIT_AUTHOR_NAME", "menv")
+        .env("GIT_AUTHOR_EMAIL", "menv@local")
+        .env("GIT_COMMITTER_NAME", "menv")
+        .env("GIT_COMMITTER_EMAIL", "menv@local");
 
     let output = util::capture_command_output(cmd)?;
     if !output.status.success() {

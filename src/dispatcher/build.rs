@@ -18,14 +18,21 @@ pub mod manifest;
 pub mod shell;
 pub mod util;
 
-use std::{collections::BTreeMap, fs, path::Path, process::exit};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Component, Path},
+    process::exit,
+};
 
 use crate::{
     cli::BuildArgs,
     dispatcher::build::{
         config::{Config, GitBranch},
         git::MergeOutcome,
-        manifest::{BuildMeta, EntryKind, Manifest, ManifestBranch, ManifestMode, ModeStatus},
+        manifest::{
+            ArtifactFile, BuildMeta, EntryKind, Manifest, ManifestBranch, ManifestMode, ModeStatus,
+        },
     },
 };
 
@@ -57,16 +64,12 @@ pub fn build(args: BuildArgs) {
 
 fn run_build(args: BuildArgs) -> Result<(), String> {
     let repo_dir = args.input_dir;
-    let git_dir = repo_dir.join(".git");
-    if !git_dir.is_dir() {
-        return Err(format!(
-            "no git directory was found at '{}'",
-            git_dir.display()
-        ));
-    }
+    git::verify_repository(&repo_dir)?;
 
     let config = Config::read_from_path(&args.config)?;
+    validate_branch_ids(&config)?;
     let output_dir = util::resolve_against_repo(&repo_dir, &args.output_dir);
+    util::validate_output_directory(&repo_dir, &output_dir, "build into")?;
 
     fs::create_dir_all(&output_dir)
         .map_err(|err| format!("failed to create '{}': {err}", output_dir.display()))?;
@@ -175,6 +178,10 @@ fn run_build(args: BuildArgs) -> Result<(), String> {
         root_selector,
         branches: manifest_branches,
     };
+
+    if let Err(error) = prune_stale_output(&output_dir, &manifest) {
+        eprintln!("Warning: failed to prune stale build output: {error}");
+    }
 
     manifest::write_json_file(&output_dir.join("manifest.json"), &manifest)?;
     shell::write_boot_screen(&output_dir)?;
@@ -293,6 +300,10 @@ fn attempt_mode_build(
 
     let deps_hash = util::hash_dependencies(&worktree);
     let build_hash = compute_build_hash(ctx, branch, mode);
+    let install_script = match ctx.config.install_script.clone() {
+        Some(script) => Some(script),
+        None => detect_install_script(&worktree),
+    };
 
     // Skip the build when the previous artifact still matches every input that
     // affects it. `base_commit` is compared as well so a new base branch commit
@@ -303,13 +314,18 @@ fn attempt_mode_build(
             .as_deref()
             .map(|entry| mode_output_dir.join(entry).is_file())
             .unwrap_or(false);
+        let artifacts_still_valid = existing_meta
+            .artifacts
+            .as_deref()
+            .is_some_and(|artifacts| artifacts_are_intact(mode_output_dir, artifacts));
 
         let is_up_to_date = existing_meta.status == ModeStatus::Ok
             && existing_meta.sha.as_deref() == Some(target_commit)
             && existing_meta.base_sha.as_deref() == base_commit
             && existing_meta.deps_hash.as_deref() == Some(deps_hash.as_str())
             && existing_meta.build_hash == build_hash
-            && entry_still_exists;
+            && entry_still_exists
+            && artifacts_still_valid;
 
         if is_up_to_date {
             println!("  [{mode}] up to date");
@@ -317,14 +333,10 @@ fn attempt_mode_build(
         }
     }
 
-    let install_script = match ctx.config.install_script.clone() {
-        Some(script) => Some(script),
-        None => detect_install_script(&worktree),
-    };
-
     let deps_marker_path = worktree.join(".menv-deps-hash");
+    let install_marker = util::compute_install_marker(&deps_hash, install_script.as_deref());
     let installed_deps_hash = fs::read_to_string(&deps_marker_path).ok();
-    if installed_deps_hash.as_deref().map(str::trim) != Some(deps_hash.as_str()) {
+    if installed_deps_hash.as_deref().map(str::trim) != Some(install_marker.as_str()) {
         if let Some(script) = &install_script {
             println!("  [{mode}] installing dependencies: {script}");
             let status = util::run_shell_inherited(script, &worktree, &[])?;
@@ -333,7 +345,7 @@ fn attempt_mode_build(
             }
         }
 
-        fs::write(&deps_marker_path, &deps_hash)
+        fs::write(&deps_marker_path, &install_marker)
             .map_err(|err| format!("failed to write '{}': {err}", deps_marker_path.display()))?;
     }
 
@@ -377,6 +389,7 @@ fn attempt_mode_build(
 
     let configured_entry = ctx.config.entry.as_deref().unwrap_or(DEFAULT_ENTRY);
     let (kind, entry) = detect_entry(mode_output_dir, configured_entry)?;
+    let artifacts = collect_artifacts(mode_output_dir, Path::new(""))?;
 
     let meta = BuildMeta {
         id: branch_id.to_owned(),
@@ -393,6 +406,7 @@ fn attempt_mode_build(
         built_at: util::get_unix_timestamp(),
         error: None,
         conflict_files: Vec::new(),
+        artifacts: Some(artifacts),
     };
 
     manifest::write_json_file(&mode_output_dir.join(".meta.json"), &meta)?;
@@ -422,6 +436,7 @@ fn record_failed_mode(
         built_at: util::get_unix_timestamp(),
         error: Some(error),
         conflict_files: Vec::new(),
+        artifacts: None,
     };
 
     store_mode_metadata(ctx, &meta);
@@ -456,6 +471,7 @@ fn record_conflicting_mode(
         built_at: util::get_unix_timestamp(),
         error: Some("branch does not merge cleanly into the base branch".to_owned()),
         conflict_files,
+        artifacts: None,
     };
 
     store_mode_metadata(ctx, &meta);
@@ -626,4 +642,180 @@ fn ignore_output_directory(repo_dir: &Path, output_dir: &Path) -> Result<(), Str
 /// Shorten a commit SHA for console output.
 fn shorten_sha(sha: &str) -> &str {
     &sha[..sha.len().min(8)]
+}
+
+/// Reject configurations where two branches would share one sanitized output
+/// id and worktree path.
+fn validate_branch_ids(config: &Config) -> Result<(), String> {
+    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+
+    for branch in &config.git_branches {
+        let id = util::sanitize_branch_name(&branch.name);
+        if let Some(existing) = seen.insert(id.clone(), &branch.name) {
+            if existing == branch.name {
+                return Err(format!(
+                    "branch '{}' is configured more than once",
+                    branch.name
+                ));
+            }
+
+            return Err(format!(
+                "configured branches '{existing}' and '{}' both map to branch id '{id}'; \
+                 branch names must sanitize to unique ids",
+                branch.name
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Collect every copied artifact with its content hash, sorted by path.
+fn collect_artifacts(root: &Path, relative: &Path) -> Result<Vec<ArtifactFile>, String> {
+    let mut artifacts = Vec::new();
+    collect_artifacts_into(root, relative, &mut artifacts)?;
+    artifacts.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(artifacts)
+}
+
+fn collect_artifacts_into(
+    root: &Path,
+    relative: &Path,
+    artifacts: &mut Vec<ArtifactFile>,
+) -> Result<(), String> {
+    let directory = if relative.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(relative)
+    };
+    let entries = fs::read_dir(&directory)
+        .map_err(|err| format!("failed to read '{}': {err}", directory.display()))?;
+
+    for entry in entries {
+        let entry = entry
+            .map_err(|err| format!("failed to read entry in '{}': {err}", directory.display()))?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return Err(format!(
+                "artifact name is not valid UTF-8 in '{}'",
+                directory.display()
+            ));
+        };
+        let child_relative = relative.join(name);
+        let file_type = entry
+            .file_type()
+            .map_err(|err| format!("failed to inspect '{}': {err}", entry.path().display()))?;
+
+        if file_type.is_dir() {
+            collect_artifacts_into(root, &child_relative, artifacts)?;
+        } else if file_type.is_file() {
+            if child_relative == Path::new(".meta.json") {
+                continue;
+            }
+            let path = entry.path();
+            let bytes = fs::read(&path)
+                .map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
+            artifacts.push(ArtifactFile {
+                path: child_relative.to_string_lossy().replace('\\', "/"),
+                sha256: util::compute_sha256_hex(&[&bytes]),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+/// Check that every cached artifact file is still present and unmodified.
+fn artifacts_are_intact(mode_output_dir: &Path, artifacts: &[ArtifactFile]) -> bool {
+    if artifacts.is_empty() {
+        return false;
+    }
+
+    artifacts.iter().all(|artifact| {
+        let relative = Path::new(&artifact.path);
+        let is_safe_relative_path = !relative.as_os_str().is_empty()
+            && relative
+                .components()
+                .all(|component| matches!(component, Component::Normal(_)));
+        if !is_safe_relative_path {
+            return false;
+        }
+
+        match fs::read(mode_output_dir.join(relative)) {
+            Ok(bytes) => util::compute_sha256_hex(&[&bytes]) == artifact.sha256,
+            Err(_) => false,
+        }
+    })
+}
+
+/// Remove branch/mode output directories that are not part of the new
+/// manifest so a rebuild into the same output cannot leave stale artifacts.
+fn prune_stale_output(output_dir: &Path, manifest: &Manifest) -> Result<(), String> {
+    let branches_dir = output_dir.join("branches");
+    if !branches_dir.is_dir() {
+        return Ok(());
+    }
+
+    let expected: BTreeMap<&str, &ManifestBranch> = manifest
+        .branches
+        .iter()
+        .map(|branch| (branch.id.as_str(), branch))
+        .collect();
+    let entries = fs::read_dir(&branches_dir)
+        .map_err(|err| format!("failed to read '{}': {err}", branches_dir.display()))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|err| {
+            format!(
+                "failed to read entry in '{}': {err}",
+                branches_dir.display()
+            )
+        })?;
+        let name = entry.file_name();
+        let Some(id) = name.to_str() else {
+            continue;
+        };
+        let path = entry.path();
+        let Some(branch) = expected.get(id) else {
+            remove_output_entry(&path)?;
+            continue;
+        };
+
+        if !entry
+            .file_type()
+            .map_err(|err| format!("failed to inspect '{}': {err}", path.display()))?
+            .is_dir()
+        {
+            continue;
+        }
+
+        let mode_entries = fs::read_dir(&path)
+            .map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
+        for mode_entry in mode_entries {
+            let mode_entry = mode_entry
+                .map_err(|err| format!("failed to read entry in '{}': {err}", path.display()))?;
+            let mode_name = mode_entry.file_name();
+            let Some(mode_name) = mode_name.to_str() else {
+                continue;
+            };
+
+            if !branch.modes.contains_key(mode_name) {
+                remove_output_entry(&mode_entry.path())?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn remove_output_entry(path: &Path) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|err| format!("failed to inspect '{}': {err}", path.display()))?;
+
+    if metadata.is_dir() {
+        fs::remove_dir_all(path)
+            .map_err(|err| format!("failed to remove '{}': {err}", path.display()))
+    } else {
+        fs::remove_file(path).map_err(|err| format!("failed to remove '{}': {err}", path.display()))
+    }
 }

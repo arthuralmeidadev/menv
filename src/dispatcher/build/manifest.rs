@@ -55,6 +55,18 @@ pub struct BuildMeta {
     pub error: Option<String>,
     #[serde(default)]
     pub conflict_files: Vec<String>,
+    /// Files copied from `dist_dir` with their content hashes, used to validate
+    /// that the cached artifact is still complete before skipping a rebuild.
+    #[serde(default)]
+    pub artifacts: Option<Vec<ArtifactFile>>,
+}
+
+/// One copied artifact file relative to its mode output directory.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactFile {
+    pub path: String,
+    pub sha256: String,
 }
 
 /// Manifest written to the output root for the boot screen (`manifest.json`).

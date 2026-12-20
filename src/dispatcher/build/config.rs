@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 /// One branch to build, with an optional per-branch build command override.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GitBranch {
     /// Branch name as git knows it (for example `feature/login`).
     pub name: String,
@@ -17,6 +18,7 @@ pub struct GitBranch {
 
 /// Project build settings. Optional fields fall back to defaults in `build.rs`.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     /// Shell command that builds the project (default: `npm run build`).
     pub build_script: Option<String>,
